@@ -49,6 +49,10 @@ const adminId = E.post({ accion: 'usuarios_lista', token: ADMIN }).usuarios.filt
 r = E.post({ accion: 'usuario_guardar', token: ADMIN, usuario: { id: adminId, nombre: 'Lucas', rol: 'visor' } }); assert(!r.ok && /al menos un administrador/.test(r.error));
 r = E.post({ accion: 'usuario_guardar', token: ADMIN, usuario: { id: adminId, nombre: 'Lucas', rol: 'admin', telefono: '0975 000999', estancias: ['*'] } }); assert(r.ok && !r.token);
 paso('usuarios: alta con token único, teléfonos normalizados, solo el admin administra, siempre queda un admin');
+// El servidor nace en fase de implementación; las pruebas que siguen son con la fase apagada (el modo estricto).
+assert.strictEqual(E.post({ accion: 'sync', token: ADMIN, rev: 'x' }).params.fase_implementacion, true, 'nace en fase de implementación');
+assert(!E.post({ accion: 'param_guardar', token: P1, clave: 'fase_implementacion', valor: 'no' }).ok, 'solo el admin la cambia');
+r = E.post({ accion: 'param_guardar', token: ADMIN, clave: 'fase_implementacion', valor: 'no' }); assert(r.ok && r.params.fase_implementacion === false);
 
 /* quién puede registrar */
 const mov = (extra) => Object.assign({ id: id(), tipo: 'camioneta', chapa: 'bfgh 921', destino: 'Ypoti', motivo: 'Proveedor', motivo_detalle: 'entrega de sal', conductor_nombre: 'Juan Carlos Pérez Gómez', conductor_ci: '4.123.456', otras_personas: 2, carga: 'si', carga_detalle: '40 bolsas', porton: 'Arroyito', hora_tel_ms: E.reloj.ahora(), enviado_ms: E.reloj.ahora(), mini: MINI, descripcion: 'Toyota Hilux blanca' }, extra || {});
@@ -226,6 +230,17 @@ paso('administración: anular y cerrar sin salida, con motivo obligatorio');
 E.avanzar(25 * 3600000); E.ejecutar('mantenimientoDiario'); const vivoD = E.tabla('vivo'); assert(vivoD.length > 0 && vivoD.every(x => x.estado === 'adentro'), 'solo quedan los que siguen adentro'); assert.strictEqual(E.tabla('movimientos_' + anio).length, total);
 const abiertos = vivoD.map(x => x.id); r = E.post({ accion: 'salida', token: P2, sal_id: id('s'), id: abiertos[0], personas_salida: 1, porton: 'Azotey' }); assert(r.ok, r.error); const fh = E.tabla('movimientos_' + anio).filter(x => x.id === abiertos[0])[0]; assert.strictEqual(fh.estado, 'salio', 'tras borrar filas de vivo, el puntero al historial sigue bien');
 paso('mantenimiento: la base viva conserva 24 h de salidas; el historial queda completo');
+
+/* fase de implementación: salir sin entrada, o entrar figurando adentro, no genera alerta ni aviso */
+r = E.post({ accion: 'param_guardar', token: ADMIN, clave: 'fase_implementacion', valor: 'si' }); assert(r.params.fase_implementacion === true);
+const sImp = id('s'); r = E.post({ accion: 'salida', token: P2, sal_id: sImp, chapa: 'IMP 100', personas_salida: 2, porton: 'Azotey', sin_entrada: true, conductor_nombre: 'Vecino Antiguo', conductor_ci: '1.234.567', mini: MINI, fotos: { salida: JPG }, revisado: ['documentos'] });
+assert(r.ok && r.sin_entrada); v = r.vivo.filter(x => x.id === sImp)[0]; assert(v.alertas === '' && /fase de implementación/.test(v.motivo) && v.conductor_ci === '1234567' && v.conductor_nombre === 'Vecino Antiguo' && v.foto_salida && v.foto_mini && v.revisado === 'documentos' && v.personas_salida === '2');
+assert.strictEqual(E.tabla('whatsapp').filter(w => w.mov_id === sImp).length, 0, 'en fase de implementación no avisa');
+const mImp1 = mov({ chapa: 'IMP 200', destino: 'Ypoti' }), mImp2 = mov({ chapa: 'IMP 200', destino: 'Ypoti' }); E.post({ accion: 'entrada', token: P2, mov: mImp1, fotos: { vehiculo: JPG } }); r = E.post({ accion: 'entrada', token: P2, mov: mImp2, fotos: { vehiculo: JPG } });
+assert.strictEqual(r.vivo.filter(x => x.id === mImp1.id)[0].alertas, ''); assert.strictEqual(r.vivo.filter(x => x.id === mImp2.id)[0].alertas, ''); assert(/fase de implementación/.test(r.vivo.filter(x => x.id === mImp1.id)[0].salida_obs)); assert.strictEqual(r.vivo.filter(x => x.id === mImp1.id)[0].estado, 'salio');
+r = E.post({ accion: 'param_guardar', token: ADMIN, clave: 'fase_implementacion', valor: 'no' }); const sEst = id('s'); r = E.post({ accion: 'salida', token: P2, sal_id: sEst, chapa: 'EST 300', personas_salida: 1, porton: 'Azotey', sin_entrada: true, salida_obs: 'no sabe explicar' });
+assert.strictEqual(r.vivo.filter(x => x.id === sEst)[0].alertas, 'salida_sin_entrada'); assert(E.tabla('whatsapp').filter(w => w.mov_id === sEst).length > 0, 'con la fase apagada vuelve a avisar');
+paso('fase de implementación: sin alerta ni aviso para la salida sin entrada y la entrada repetida; apagada, vuelve el modo estricto');
 
 /* token nuevo y baja */
 const uY = E.post({ accion: 'usuarios_lista', token: ADMIN }).usuarios.filter(u => u.nombre === 'Director Ypoti')[0];

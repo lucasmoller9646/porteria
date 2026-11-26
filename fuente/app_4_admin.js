@@ -7,7 +7,7 @@ VISTAS.mas = {
       '<div class="card lista">' + (esPortero() ? item('elegir-porton', 'Cambiar de portón', 'Ahora: ' + h(porton() || 'sin elegir')) : '') +
       item('ir-pendientes', 'Pendientes de envío', pend ? pend + ' sin enviar' + (err ? ' · ' + err + ' con error' : '') : 'Todo enviado') +
       item('tema', 'Pantalla ' + (cfg.tema === 'light' ? 'clara' : 'oscura'), 'Tocar para cambiar') + '</div>' +
-      (esAdmin() ? '<h3>Administración</h3><div class="card lista">' + item('ir-usuarios', 'Usuarios y códigos de acceso', 'Porteros, directores y quién recibe los avisos') + item('ir-chapas', 'Periódicos y chapas en observación', D.chapas.filter(c => c.tipo === 'periodico' && vigente(c)).length + ' periódicos vigentes · ' + D.chapas.filter(c => c.tipo === 'observado').length + ' en observación') + item('ir-parametros', 'Límite de paso y avisos', 'De paso: ' + D.params.limite_paso_min + ' minutos') + item('ir-whatsapp', 'WhatsApp y lectura por IA', 'Estado de los avisos y de los modelos') + '</div>' : '') +
+      (esAdmin() ? '<h3>Administración</h3><div class="card lista">' + item('ir-usuarios', 'Usuarios y códigos de acceso', 'Porteros, directores y quién recibe los avisos') + item('ir-chapas', 'Periódicos y chapas en observación', D.chapas.filter(c => c.tipo === 'periodico' && vigente(c)).length + ' periódicos vigentes · ' + D.chapas.filter(c => c.tipo === 'observado').length + ' en observación') + item('ir-parametros', 'Límite de paso, avisos y fase de implementación', 'De paso: ' + D.params.limite_paso_min + ' min · implementación ' + (enFase() ? 'encendida' : 'apagada')) + item('ir-whatsapp', 'WhatsApp y lectura por IA', 'Estado de los avisos y de los modelos') + '</div>' : '') +
       '<div class="card lista">' + item('actualizar-app', 'Buscar actualización', 'Versión ' + APP_VERSION) + item('salir', 'Cerrar sesión', 'Pide de nuevo el código de acceso') + '</div></div>';
   }
 };
@@ -121,13 +121,15 @@ const PARAMS = [['limite_paso_min', 'Límite para los que van de paso', 'minutos
 const AVISOS = [['aviso_ingresos', 'Ingreso a una estancia', 'A los directores de esa estancia, cada vez que alguien entra con destino a ella.'], ['aviso_paso', 'De paso con demora', 'A todos, cuando un vehículo de paso supera el límite.'], ['aviso_novedades', 'Novedades', 'Personas que no coinciden en la salida, salida sin entrada, chapa en observación.'], ['aviso_salidas', 'Cada salida', 'A los directores de la estancia, también cuando el vehículo sale.']];
 VISTAS.parametros = {
   html: () => { const p = D.params.todos || {}; const si = v => /^(si|sí|true|1)$/i.test(String(v));
+    const fase = si(p.fase_implementacion === undefined ? 'si' : p.fase_implementacion);
     return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Límite de paso y avisos</h2>' +
+      '<div class="card stack tight' + (fase ? ' warn' : '') + '"><label class="check" style="align-items:flex-start"><input type="checkbox" data-a="par-aviso" data-k="fase_implementacion"' + (fase ? ' checked' : '') + '><span><b>Fase de implementación' + (fase ? ': encendida' : ': apagada') + '</b><br><span class="hint">Encendida: se puede registrar la salida de un vehículo que no tiene entrada, o la entrada de uno que figuraba adentro, sin que genere alerta ni aviso. Sirve mientras se empieza a usar el app. Apagada: cada uno de esos casos queda con alerta y se avisa a los directores.</span></span></label></div>' +
       PARAMS.map(x => '<form class="card stack tight" data-s="par-guardar" data-k="' + x[0] + '"><label class="f"><span>' + x[1] + ' (' + x[2] + ')</span><div class="row nw"><input type="number" inputmode="numeric" min="0" step="1" name="v" value="' + h(p[x[0]]) + '"><button type="submit" class="btn auto" style="flex:0 0 auto">Guardar</button></div><span class="hint">' + x[3] + '</span></label></form>').join('') +
       '<h3>Avisos por WhatsApp</h3><div class="card stack tight">' + AVISOS.map(x => '<label class="check" style="align-items:flex-start"><input type="checkbox" data-a="par-aviso" data-k="' + x[0] + '"' + (si(p[x[0]]) ? ' checked' : '') + '><span><b>' + x[1] + '</b><br><span class="hint">' + x[2] + '</span></span></label>').join('') + '</div></div>'; }
 };
 async function guardarParam(k, v) { try { aplicarEstado(await pedir({ accion: 'param_guardar', clave: k, valor: v })); toast('Guardado'); } catch (e) { toast(e.message, 5000); pintar(true); } }
 ACC['par-guardar'] = f => guardarParam(f.dataset.k, f.elements.v.value);
-ACC['par-aviso'] = el => guardarParam(el.dataset.k, el.checked ? 'si' : 'no');
+ACC['par-aviso'] = async el => { await guardarParam(el.dataset.k, el.checked ? 'si' : 'no'); if (el.dataset.k === 'fase_implementacion') pintar(true); };
 
 /* ---------- WhatsApp ---------- */
 let WA = null;

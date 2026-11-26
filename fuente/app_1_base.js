@@ -50,7 +50,7 @@ const idb = (() => {
 let cfg = Object.assign({ endpoint: '', tema: 'dark', porton: '', disp: '' }, ls.get('por.cfg', {}));
 if (!cfg.disp) { cfg.disp = nuevoId('d'); ls.set('por.cfg', cfg); }
 let ses = ls.get('por.ses', null);
-const D_VACIO = () => ({ rev: '', vivo: [], chapas: [], params: { limite_paso_min: 40, horas_visita_larga: 12 }, config: { estancias: ['Ypoti', 'Itavera', 'Guayevi'], paso: 'De paso', portones: ['Arroyito', 'Azotey'], categorias: ['Director', 'Funcionario', 'Proveedor habitual', 'Vecino', 'Otro'], ia: false }, desfase: 0, ultSync: 0 });
+const D_VACIO = () => ({ rev: '', vivo: [], chapas: [], params: { limite_paso_min: 40, horas_visita_larga: 12, fase_implementacion: true }, config: { estancias: ['Ypoti', 'Itavera', 'Guayevi'], paso: 'De paso', portones: ['Arroyito', 'Azotey'], categorias: ['Director', 'Funcionario', 'Proveedor habitual', 'Vecino', 'Otro'], ia: false }, desfase: 0, ultSync: 0 });
 let D = Object.assign(D_VACIO(), ls.get('por.datos', {}));
 let cola = []; let serieDatos = 0;
 const guardarCfg = () => ls.set('por.cfg', cfg);
@@ -66,6 +66,10 @@ const fmtFecha = d => String(d || '').slice(0, 10).split('-').reverse().join('/'
 /* Una chapa periódica con el plazo vencido deja de valer: ese vehículo vuelve a registrarse como cualquier otro. */
 const vigente = c => c.tipo !== 'periodico' || !c.hasta || c.hasta >= fmtDia(ahora());
 const chapaLista = c => D.chapas.filter(x => x.chapa === c && vigente(x))[0] || null;
+/* Marca de cada estancia: en las tarjetas y en los botones va la marca en lugar del nombre. */
+const MARCA = { Ypoti: 'm-ypoti', Itavera: 'm-itavera', Guayevi: 'm-guayevi' };
+const marcaEst = e => MARCA[e] ? '<span class="marca-e ' + MARCA[e] + '" role="img" aria-label="' + h(e) + '" title="' + h(e) + '">' + (e === 'Guayevi' ? 'G' : '') + '</span>' : '';
+const enFase = () => D.params.fase_implementacion !== false;
 const chapaVencida = c => D.chapas.filter(x => x.chapa === c && !vigente(x))[0] || null;
 
 /* La base viva que ve la pantalla = lo que mandó el servidor + lo que este teléfono todavía no pudo enviar. */

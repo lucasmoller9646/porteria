@@ -18,7 +18,7 @@ function cuentaVivo() {
 }
 function listaVivo() { const l = filtrarVivo(); return l.length ? l.map(m => tarjetaMov(m)).join('') : '<div class="card center muted">' + (AF.dest === 'alerta' ? 'No hay vehículos de paso con demora.' : AF.salidos ? 'Nadie salió en las últimas 24 horas con ese filtro.' : 'No hay nadie adentro con ese filtro.') + '</div>'; }
 const chipsDest = () => { const a = adentro(); const n = d => d === 'todos' ? a.length : d === 'periodico' ? a.filter(m => m.periodico === 'si').length : d === 'alerta' ? a.filter(enAlerta).length : a.filter(m => m.destino === d).length;
-  return [['todos', 'Todos']].concat(D.config.estancias.map(e => [e, e]), [[PASO(), 'De paso'], ['periodico', 'Periódicos'], ['alerta', '⚠ Alerta']]).map(x => '<button type="button" class="chip sm' + (AF.dest === x[0] ? ' on' : '') + '" aria-pressed="' + (AF.dest === x[0]) + '" data-a="ad-dest" data-v="' + h(x[0]) + '">' + h(x[1]) + (AF.salidos && x[0] !== 'alerta' ? '' : ' · ' + n(x[0])) + '</button>').join(''); };
+  return [['todos', 'Todos']].concat(D.config.estancias.map(e => [e, e]), [[PASO(), 'De paso'], ['periodico', 'Periódicos'], ['alerta', '⚠ Alerta']]).map(x => '<button type="button" class="chip sm' + (AF.dest === x[0] ? ' on' : '') + '" aria-pressed="' + (AF.dest === x[0]) + '" data-a="ad-dest" data-v="' + h(x[0]) + '">' + marcaEst(x[0]) + h(x[1]) + (AF.salidos && x[0] !== 'alerta' ? '' : ' · ' + n(x[0])) + '</button>').join(''); };
 VISTAS.adentro = {
   html: a => {
     if (a.filtro) { AF.dest = a.filtro; AF.salidos = false; a.filtro = ''; }

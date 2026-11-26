@@ -17,6 +17,7 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
   const nuevo = u => E.post({ accion: 'usuario_guardar', token: ADMIN, usuario: u }).token;
   const P2 = nuevo({ nombre: 'Portero Azotey', rol: 'portero', porton: 'Azotey' });
   const VISOR = nuevo({ nombre: 'Director Ypoti', rol: 'visor', telefono: '0975000111', estancias: ['Ypoti'] });
+  E.post({ accion: 'param_guardar', token: ADMIN, clave: 'fase_implementacion', valor: 'no' }); // los recorridos van con la fase apagada; al final se prueba encendida
 
   const browser = await pw.chromium.launch({ channel: 'chrome', headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }); // cámara simulada
   const errores = [];
@@ -56,12 +57,13 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
   await B.page.click('.modal [data-p="Arroyito"]'); await B.page.waitForSelector('#pc'); assert(/Arroyito/.test(await B.page.textContent('#cab-porton'))); await cap(B.page, '06_porton'); await sinDesborde(B.page, 'portón');
   await B.page.click('[data-a="p-continuar"]'); assert.strictEqual(await B.page.locator('#pc').count(), 1, 'sin chapa no avanza');
   assert.strictEqual(await B.page.locator('[data-a="p-foto"]').count(), 0, 'primero se escribe la chapa');
-  await B.page.fill('#pc', 'bfgh 921'); assert(/se registra una entrada/.test(await B.page.textContent('#pb-sug'))); await B.page.click('[data-a="p-continuar"]'); await B.page.waitForSelector('[data-a="f-registrar"]');
+  await B.page.fill('#pc', 'bfgh 921'); assert.strictEqual(await B.page.locator('.sent.on[data-v="entrada"]').count(), 1, 'chapa nueva: el app sugiere ENTRA'); await B.page.click('[data-a="p-continuar"]'); await B.page.waitForSelector('[data-a="f-registrar"]');
   assert.strictEqual(await B.page.inputValue('#f-chapa'), 'BFGH 921'); assert(/Primera vez/.test(await B.page.textContent('#blk-hist')));
   await B.page.click('[data-a="f-registrar"]'); assert(/la foto de hoy, de frente/.test(await B.page.textContent('#f-faltan')), 'chapa nueva: la foto es obligatoria');
   const guia = await foto(B.page, '#blk-foto-vehiculo [data-a="f-foto"]', '07_camara_guia'); assert(/De frente: que se vean la chapa y las personas/.test(guia));
   await B.page.waitForFunction(() => /La IA leyó/.test(document.querySelector('#blk-foto-vehiculo').textContent)); assert(await B.page.locator('[data-a="f-tipo"][data-v="camioneta"].on').count() === 1, 'la IA propone el tipo');
   await B.page.click('[data-a="f-registrar"]'); const falta = await B.page.textContent('#f-faltan'); assert(/a dónde va/.test(falta) && /cédula/.test(falta) && /carga/.test(falta) && !/foto de hoy/.test(falta));
+  assert.strictEqual(await B.page.locator('[data-a="f-destino"][data-v="Ypoti"] .marca-e.m-ypoti').count(), 1, 'el botón de la estancia lleva su marca'); assert.strictEqual((await B.page.textContent('[data-a="f-destino"][data-v="Guayevi"] .marca-e')).trim(), 'G'); assert(await B.page.evaluate(() => /^url\(/.test(getComputedStyle(document.querySelector('.m-itavera')).backgroundImage)));
   await B.page.click('[data-a="f-destino"][data-v="Ypoti"]'); await B.page.click('[data-a="f-motivo"][data-v="Proveedor o servicio"]'); await B.page.fill('[data-k="motivo_detalle"]', 'Entrega de sal mineral');
   assert(/La cédula entera dentro del marco/.test(await foto(B.page, '#blk-foto-ci [data-a="f-foto"]'))); await B.page.waitForFunction(() => document.querySelector('#f-ci') && document.querySelector('#f-ci').value === '4123456'); assert.strictEqual(await B.page.inputValue('#f-nombre'), 'Juan Carlos Perez Gomez');
   await B.page.click('[data-a="f-mas"]'); await B.page.click('[data-a="f-mas"]'); assert(/Total: 3 personas/.test(await B.page.textContent('#blk-personas'))); assert(/ven 2 personas/.test(await B.page.textContent('#blk-personas')), 'avisa que en la foto se ve otra cantidad');
@@ -71,7 +73,7 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
   assert(v[0].chapa === 'BFGH921' && v[0].destino === 'Ypoti' && v[0].personas === '3' && v[0].carga === 'si' && v[0].conductor_ci === '4123456' && v[0].entrada_porton === 'Arroyito' && v[0].foto_vehiculo && v[0].foto_ci && v[0].foto_mini && /^data:image\/jpeg/.test(v[0].mini) && v[0].chapa_ia === 'BFGH921' && v[0].entrada_por === 'Portero Arroyito');
   assert.strictEqual(Array.from(E.archivos.values()).filter(a => /_vehiculo\.jpg$/.test(a.nombre || '')).length, 1, 'la foto se sube una sola vez');
   assert.deepStrictEqual(E.tabla('whatsapp').map(w => w.para), ['Director Ypoti']);
-  await B.page.click('[data-a="ok-listo"]'); await B.page.waitForSelector('#pc'); assert(/BFGH 921/.test(await B.page.textContent('#pb-ult')));
+  await B.page.click('[data-a="ok-listo"]'); await B.page.waitForSelector('#pc'); assert(/BFGH 921/.test(await B.page.textContent('#pb-ult'))); assert.strictEqual(await B.page.locator('#pb-ult .mov .marca-e.m-ypoti').count(), 1, 'la tarjeta lleva la marca de la estancia en lugar del nombre'); assert.strictEqual(await B.page.locator('#pb-ult .mov .tag.fill').count(), 0);
   paso('portero: entra por el enlace, la IA lee chapa y cédula, valida lo que falta, registra la entrada y avisa al director');
 
   /* --- portero de Azotey: salida con personas que no coinciden --- */
@@ -161,11 +163,18 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
   await sync(C.page); await C.page.click('[data-a="p-sin-salida"]'); await C.page.waitForSelector('[data-a="abrir-salida"]'); assert(/Bicicleta sin chapa/.test(await C.page.textContent('#vista'))); await cap(C.page, '20_sale_sin_chapa'); await C.page.click('[data-a="volver"]');
   paso('sin señal: el registro queda en el teléfono (aun cerrando el app) y se envía solo al volver la conexión');
 
-  /* --- salida sin entrada --- */
-  await C.page.fill('#pc', 'FAN999'); await C.page.click('[data-a="p-continuar"]'); await C.page.waitForSelector('[data-a="f-era-salida"]'); await C.page.click('[data-a="f-era-salida"]'); await C.page.waitForSelector('[data-a="ss-registrar"]');
-  await C.page.click('[data-a="ss-mas"]'); await C.page.fill('[data-i="ss-obs"]', 'Dice que entró anoche'); await C.page.click('[data-a="ss-registrar"]'); await C.page.waitForSelector('.okscreen.cuidado'); await C.page.waitForFunction(() => window.__porteria.cola.length === 0); await C.page.click('[data-a="ok-listo"]');
-  assert.strictEqual(E.tabla('vivo').filter(x => x.chapa === 'FAN999')[0].alertas, 'salida_sin_entrada');
-  paso('salida sin entrada: se registra marcada y avisa');
+  /* --- la llave ENTRA / SALE y la salida sin entrada --- */
+  await C.page.fill('#pc', 'FAN999'); assert.strictEqual(await C.page.locator('.sent.on[data-v="entrada"]').count(), 1, 'no figura adentro: sugiere ENTRA'); assert(/lo que sugiere el app/.test(await C.page.textContent('.sent[data-v="entrada"]')));
+  await C.page.click('.sent[data-v="salida"]'); assert.strictEqual(await C.page.locator('.sent.on.raro[data-v="salida"]').count(), 1); assert(/nadie le registró la entrada/.test(await C.page.textContent('#pb-sentido .card.bad'))); await cap(C.page, '20b_llave_sale');
+  await C.page.click('[data-a="p-continuar"]'); await C.page.waitForSelector('[data-a="ss-registrar"]'); assert(/alguien entró sin registro/.test(await C.page.textContent('#vista'))); assert(/FAN 999/.test(await C.page.textContent('#vista')));
+  await C.page.click('[data-a="ss-mas"]'); await C.page.click('[data-a="ss-registrar"]'); const fss = await C.page.textContent('#ss-faltan'); assert(/la foto de frente/.test(fss) && /qué explicó/.test(fss), 'con la fase apagada exige foto y explicación');
+  await foto(C.page, '[data-a="ss-foto"]'); await C.page.waitForFunction(() => /Foto guardada/.test(document.querySelector('#blk-ss-foto').textContent)); await C.page.fill('[data-k="nombre"]', 'Pedro Sin Registro'); await C.page.fill('[data-k="ci"]', '6.111.222'); await C.page.check('[data-k="baul"]'); await C.page.fill('[data-k="obs"]', 'Dice que entró anoche'); await cap(C.page, '20c_salida_sin_entrada');
+  await C.page.click('[data-a="ss-registrar"]'); await C.page.waitForSelector('.okscreen.cuidado'); await C.page.waitForFunction(() => window.__porteria.cola.length === 0); await C.page.click('[data-a="ok-listo"]');
+  v = E.tabla('vivo').filter(x => x.chapa === 'FAN999')[0]; assert(v.alertas === 'salida_sin_entrada' && v.foto_salida && v.foto_mini && v.conductor_nombre === 'Pedro Sin Registro' && v.conductor_ci === '6111222' && v.revisado === 'baul' && v.salida_obs === 'Dice que entró anoche'); assert(E.tabla('whatsapp').some(w => w.mov_id === v.id && /no tenía entrada/.test(w.vars)));
+  // la llave al revés: figura adentro y el portero marca ENTRA
+  await sync(C.page); await C.page.click('nav [data-tab="porton"]'); const dentro = E.tabla('vivo').filter(x => x.estado === 'adentro' && x.chapa && x.periodico !== 'si')[0];
+  if (dentro) { await C.page.fill('#pc', dentro.chapa); assert.strictEqual(await C.page.locator('.sent.on[data-v="salida"]').count(), 1, 'figura adentro: sugiere SALE'); await C.page.click('.sent[data-v="entrada"]'); assert(/faltó registrar su salida/.test(await C.page.textContent('#pb-sentido .card.warn'))); await C.page.click('.sent[data-v="salida"]'); assert.strictEqual(await C.page.locator('#pb-sentido .card').count(), 0); await C.page.fill('#pc', ''); }
+  paso('llave ENTRA/SALE: el app sugiere y el portero puede cambiar; salir sin entrada exige foto y explicación, y avisa');
 
   /* --- teléfono que no deja abrir la cámara dentro del app: se usa la cámara del teléfono --- */
   const D2 = await abrir('portero-sin-camara'); await D2.page.addInitScript(() => { Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: () => Promise.reject(new Error('NotAllowedError')) }); });
@@ -195,6 +204,14 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
   await A.page.waitForFunction(() => /Cerrado por administración/.test(document.querySelector('#vista').textContent)); assert(/cerrado_admin/.test(E.tabla('vivo').filter(x => x.tipo === 'bicicleta')[0].alertas));
   await A.page.click('[data-a="adm-anular"]'); await A.page.fill('#mot', 'Prueba'); await A.page.click('.modal button[type=submit]'); await A.page.waitForSelector('#ad-cuenta'); assert.strictEqual(E.tabla('vivo').filter(x => x.tipo === 'bicicleta').length, 0);
   paso('administrador: descarga el historial, cierra una visita sin salida y anula un registro, con motivo');
+
+  /* --- fase de implementación: el administrador la enciende y la salida sin entrada pasa sin alerta --- */
+  await A.page.click('nav [data-tab="mas"]'); await A.page.click('[data-a="ir-parametros"]'); await A.page.waitForSelector('[data-k="fase_implementacion"]'); assert(/apagada/.test(await A.page.textContent('#vista'))); await A.page.check('[data-k="fase_implementacion"]'); await A.page.waitForFunction(() => /Fase de implementación: encendida/.test(document.querySelector('#vista').textContent)); await cap(A.page, '25_fase_implementacion'); await sinDesborde(A.page, 'parámetros con fase');
+  assert.strictEqual(E.tabla('parametros').filter(x => x.clave === 'fase_implementacion')[0].valor, 'si');
+  await sync(B.page); await B.page.click('nav [data-tab="porton"]'); await B.page.fill('#pc', 'IMP100'); await B.page.click('.sent[data-v="salida"]'); assert(/fase de implementación/.test(await B.page.textContent('#pb-sentido .card.warn'))); assert.strictEqual(await B.page.locator('#pb-sentido .card.bad').count(), 0);
+  await B.page.click('[data-a="p-continuar"]'); await B.page.waitForSelector('[data-a="ss-registrar"]'); await B.page.click('[data-a="ss-mas"]'); await cap(B.page, '26_salida_fase'); await B.page.click('[data-a="ss-registrar"]'); await B.page.waitForSelector('.okscreen'); assert.strictEqual(await B.page.locator('.okscreen.cuidado').count(), 0, 'pantalla verde, sin alerta'); assert(/Fase de implementación: sin alerta/.test(await B.page.textContent('.okscreen')));
+  await B.page.waitForFunction(() => window.__porteria.cola.length === 0); v = E.tabla('vivo').filter(x => x.chapa === 'IMP100')[0]; assert(v.alertas === '' && /fase de implementación/.test(v.motivo)); assert.strictEqual(E.tabla('whatsapp').filter(w => w.mov_id === v.id).length, 0); await B.page.click('[data-a="ok-listo"]');
+  paso('fase de implementación: el administrador la enciende y la salida sin entrada se registra en verde, sin alerta ni aviso');
 
   /* --- código dado de baja: el teléfono vuelve al ingreso --- */
   const uP = E.post({ accion: 'usuarios_lista', token: ADMIN }).usuarios.filter(u => u.nombre === 'Portero Azotey')[0]; E.post({ accion: 'usuario_guardar', token: ADMIN, usuario: Object.assign({}, uP, { activo: false }) });

@@ -28,12 +28,12 @@ const tarjetaMov = (m, opc) => {
   const lim = per ? 0 : m.destino === PASO() ? limiteMs() : 0;
   const tiempo = m.estado === 'adentro' ? '<span class="tiempo" data-t0="' + m.entrada_ms + '"' + (lim ? ' data-lim="' + lim + '"' : '') + '>' + fmtDur(ahora() - m.entrada_ms) + '</span>' : '<span class="tiempo muted">' + (m.estado === 'anulado' ? 'anulado' : m.salida_ms && m.entrada_ms ? fmtMin((m.salida_ms - m.entrada_ms) / 60000) : m.salida_ms ? 'salió ' + fmtHora(m.salida_ms) : '') + '</span>';
   const alertas = String(m.alertas || '').split(',').filter(Boolean).filter(x => x !== 'paso_demora' || !al);
-  const texto = per ? [m.motivo_detalle, m.conductor_nombre, m.destino] : [m.conductor_nombre, m.motivo === dest ? '' : m.motivo, m.descripcion];
+  const texto = per ? [m.motivo_detalle, m.conductor_nombre] : [m.conductor_nombre, m.motivo === dest ? '' : m.motivo, m.descripcion];
   // La foto del vehículo acompaña la tarjeta: la miniatura va con la base viva y, en el historial, se trae cuando la tarjeta entra en pantalla.
   return '<div class="card mov tap ' + claseDestino(m) + (al ? ' alerta' : '') + (m._pend ? ' pend' : '') + '" data-a="' + (opc.accion || 'abrir-mov') + '" data-id="' + h(m.id) + '" role="button" tabindex="0">' +
     '<div class="mini"' + (m.mini ? ' style="background-image:url(' + h(m.mini) + ')"' : m.foto_mini ? ' data-foto="' + h(m.foto_mini) + '"' : '') + ' aria-hidden="true">' + (m.mini ? '' : t.ico) + '</div><div class="cuerpo">' +
     '<div class="l1">' + (m.chapa ? '<span class="placa">' + h(fmtChapa(m.chapa)) + '</span>' : '<span class="placa sin">' + h(t.txt) + ' sin chapa</span>') + tiempo + '</div>' +
-    '<div class="l2">' + (dest ? '<span class="tag fill ' + claseDestino(m) + '">' + h(dest) + '</span>' : '') + '<span class="tx">' + h(texto.filter(Boolean).join(' · ') || t.txt) + '</span></div>' +
+    '<div class="l2">' + (per ? '<span class="tag fill d-periodico">Periódico</span>' + marcaEst(m.destino) : marcaEst(m.destino) || (dest ? '<span class="tag fill ' + claseDestino(m) + '">' + h(dest) + '</span>' : '')) + '<span class="tx">' + h(texto.filter(Boolean).join(' · ') || t.txt) + '</span></div>' +
     '<div class="l3">' + (m.personas ? '<span>👤 ' + h(m.personas) + '</span>' : '') + (m.carga === 'si' ? '<span>📦 con carga</span>' : '') + '<span>' + (m.entrada_ms ? '🚧 ' + h(m.entrada_porton || '') + ' ' + fmtFechaHora(m.entrada_ms) : 'sin entrada registrada') + '</span>' +
     (al ? '<span class="tag bad">De paso con demora</span>' : '') + alertas.map(x => '<span class="tag ' + (x === 'sin_documento' || x === 'entrada_repetida' ? 'warn' : 'bad') + '">' + h(ALERTA_TXT[x] || x) + '</span>').join('') + (m._pend ? '<span class="tag warn">Sin enviar</span>' : '') + (opc.pie || '') + '</div></div></div>';
 };
@@ -48,26 +48,44 @@ function sugerencias(c) {
   out += avisoVencida(c);
   const hay = adentro().filter(m => m.chapa && m.chapa.indexOf(c) >= 0).slice(0, 5);
   if (hay.length) out += '<h3>Está adentro: tocar para registrar la salida</h3>' + hay.map(m => tarjetaMov(m, { accion: 'abrir-salida' })).join('');
-  else if (c.length >= 5 && !(lista && lista.tipo === 'periodico')) out += '<p class="hint">No figura adentro: al continuar se registra una <b>entrada</b>.</p>';
   return out;
 }
 const ultimosPorton = () => { const p = porton(); const f = vivo().filter(m => m.entrada_porton === p || m.salida_porton === p).sort((a, b) => Math.max(b.entrada_ms || 0, b.salida_ms || 0) - Math.max(a.entrada_ms || 0, a.salida_ms || 0)).slice(0, 6); return f.length ? f.map(m => tarjetaMov(m)).join('') : '<p class="hint">Todavía no hay movimientos en las últimas 24 horas.</p>'; };
 VISTAS.porton = {
   html: () => {
     if (!esPortero()) return '<div class="card">Esta pantalla es del portero de guardia.</div>';
+    sentidoElegido = null;
     return '<div class="stack">' + '<div id="pb-alertas">' + bannerAlertas() + '</div>' +
       '<label class="f"><span>Primero, la chapa del vehículo</span><input type="text" id="pc" class="chapa" data-i="pchapa" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="AAAA 123"></label>' +
       '<div id="pb-sug" class="stack tight"></div>' +
+      '<div id="pb-sentido" class="stack tight">' + sentidoHtml('') + '</div>' +
       '<button type="button" class="btn primary big" data-a="p-continuar" id="pb-cont">Continuar</button>' +
       '<div class="row nw"><button type="button" class="btn stackb" data-a="p-maquinaria">🚜 Maquinaria agrícola<span class="sub">con o sin chapa</span></button><button type="button" class="btn stackb" data-a="p-sin-entrada">Entra sin chapa<span class="sub">bicicleta, a pie, moto</span></button></div>' +
       '<button type="button" class="btn stackb" data-a="p-sin-salida">Sale alguien sin chapa<span class="sub">elegir de la lista de los que están adentro</span></button>' +
       '<h3 style="margin-top:8px">Últimos movimientos en ' + h(porton() || 'este portón') + '</h3><div id="pb-ult" class="stack tight">' + ultimosPorton() + '</div></div>';
   },
   listo: () => { const i = $('#pc'); if (i) i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ACC['p-continuar'](); } }); },
-  alCambiar: () => { const a = $('#pb-alertas'); if (a) a.innerHTML = bannerAlertas(); const u = $('#pb-ult'); if (u) u.innerHTML = ultimosPorton(); const i = $('#pc'), s = $('#pb-sug'); if (i && s) s.innerHTML = sugerencias(normChapa(i.value)); }
+  alCambiar: () => { const a = $('#pb-alertas'); if (a) a.innerHTML = bannerAlertas(); const u = $('#pb-ult'); if (u) u.innerHTML = ultimosPorton(); const i = $('#pc'), s = $('#pb-sug'); if (i && s) { s.innerHTML = sugerencias(normChapa(i.value)); pintarSentido(); } }
 };
+/* Después de la chapa: ¿entra o sale? El app sugiere según lo que tiene registrado y el portero puede cambiarlo.
+   Si elige lo contrario de lo sugerido, algo no se registró: se avisa (salvo en fase de implementación). */
+let sentidoElegido = null;
+const sentidoSugerido = c => abiertoPorChapa(c) ? 'salida' : 'entrada';
+function sentidoHtml(c) {
+  const lista = c ? chapaLista(c) : null; if (lista && lista.tipo === 'periodico') return '';
+  const sug = sentidoSugerido(c), ef = sentidoElegido || sug, raro = c.length >= 3 && ef !== sug, ab = abiertoPorChapa(c);
+  const boton = (v, txt) => '<button type="button" class="sent' + (ef === v ? ' on' : '') + (ef === v && raro ? ' raro' : '') + '" aria-pressed="' + (ef === v) + '" data-a="p-sentido" data-v="' + v + '">' + txt + (c.length >= 3 && sug === v ? '<span class="sub">lo que sugiere el app</span>' : '') + '</button>';
+  let aviso = '';
+  if (raro && ef === 'salida') aviso = enFase()
+    ? '<div class="card warn"><div class="aviso"><b>No figura adentro.</b> Estamos en fase de implementación: la salida se registra igual y no genera alerta.</div></div>'
+    : '<div class="card bad"><div class="aviso"><b>No figura adentro: nadie le registró la entrada.</b> Antes de abrir, pida los documentos de todos, revise el baúl y pregunte por dónde y cuándo entró. La salida queda con alerta y se avisa a los directores.</div></div>';
+  if (raro && ef === 'entrada') aviso = '<div class="card warn"><div class="aviso"><b>Figura adentro desde ' + fmtFechaHora(ab.entrada_ms) + '.</b> Si está entrando de nuevo, faltó registrar su salida: al continuar esa visita se cierra y se abre una entrada nueva.</div></div>';
+  return '<div class="sentido" role="group" aria-label="¿Entra o sale?">' + boton('entrada', 'ENTRA') + boton('salida', 'SALE') + '</div>' + aviso;
+}
+function pintarSentido() { const d = $('#pb-sentido'), i = $('#pc'); if (d && i) d.innerHTML = sentidoHtml(normChapa(i.value)); }
+ACC['p-sentido'] = el => { sentidoElegido = el.dataset.v; pintarSentido(); };
 INP.pchapa = el => {
-  const c = normChapa(el.value); $('#pb-sug').innerHTML = sugerencias(c); clearTimeout(periodicoT);
+  const c = normChapa(el.value); sentidoElegido = null; $('#pb-sug').innerHTML = sugerencias(c); pintarSentido(); clearTimeout(periodicoT);
   // Chapa periódica escrita completa: pasa sola, sin tocar nada más.
   const lista = chapaLista(c); if (lista && lista.tipo === 'periodico') periodicoT = setTimeout(() => { if (normChapa(($('#pc') || {}).value) === c) pasoPeriodico(c); }, 700);
 };
@@ -91,7 +109,8 @@ async function resolver(c) {
   // Antes de decidir, se pide lo último al servidor (puede haber entrado por el otro portón hace un momento).
   if (navigator.onLine && Date.now() - (D.ultSync || 0) > 6000) await sincronizar(false, 5000);
   const lista = chapaLista(c); if (lista && lista.tipo === 'periodico') { ocupado(false); return pasoPeriodico(c); }
-  const m = abiertoPorChapa(c); if (m) { ocupado(false); return ir('salida', { id: m.id }); }
+  const m = abiertoPorChapa(c); const sentido = sentidoElegido || (m ? 'salida' : 'entrada'); sentidoElegido = null;
+  if (sentido === 'salida') { ocupado(false); return m ? ir('salida', { id: m.id }) : ir('salidasin', { chapa: c }); }
   let ant = null, hist = null;
   if (navigator.onLine) { try { const r = await api({ accion: 'vehiculo', chapa: c }, { timeout: 9000 }); if (r && r.ok) { hist = r.indice || { visitas: 0 }; ant = ultimaVisita(r); } } catch (e) {} }
   if (!ant && !hist && conocidos[c]) ant = conocidos[c];
@@ -175,7 +194,7 @@ const BL = {
   },
   tipo: () => '<div id="blk-tipo" class="stack tight"><span class="lbl">Tipo</span><div class="chips">' + TIPOS.map(t => '<button type="button" class="chip' + (F.tipo === t[0] ? ' on' : '') + '" aria-pressed="' + (F.tipo === t[0]) + '" data-a="f-tipo" data-v="' + t[0] + '"><span aria-hidden="true">' + t[2] + '</span> ' + t[1] + '</button>').join('') + '</div></div>',
   desc: () => { const maq = F.tipo === 'maquinaria'; return '<div id="blk-desc">' + (maq || F.sinChapa ? '<label class="f"><span>' + (maq ? 'Qué máquina es' : 'Cómo es (para reconocerlo a la salida)') + '</span><input type="text" data-i="f" data-k="descripcion" maxlength="80" placeholder="' + (maq ? 'Tractor John Deere verde con rastra' : 'Bicicleta roja, moto negra…') + '" value="' + h(F.descripcion) + '"></label>' : '') + '</div>'; },
-  destino: () => '<div id="blk-destino" class="stack tight"><span class="lbl">¿A dónde va?</span><div class="destinos">' + D.config.estancias.concat([PASO()]).map(d => '<button type="button" class="dest ' + (d === PASO() ? 'd-paso' : 'd-' + d) + (F.destino === d ? ' on' : '') + '" aria-pressed="' + (F.destino === d) + '" data-a="f-destino" data-v="' + h(d) + '">' + (d === PASO() ? 'Solo de paso' : h(d)) + '</button>').join('') + '</div>' +
+  destino: () => '<div id="blk-destino" class="stack tight"><span class="lbl">¿A dónde va?</span><div class="destinos">' + D.config.estancias.concat([PASO()]).map(d => '<button type="button" class="dest ' + (d === PASO() ? 'd-paso' : 'd-' + d + (marcaEst(d) ? ' conmarca' : '')) + (F.destino === d ? ' on' : '') + '" aria-pressed="' + (F.destino === d) + '" data-a="f-destino" data-v="' + h(d) + '">' + (d === PASO() ? 'Solo de paso' : marcaEst(d) + '<span>' + h(d) + '</span>') + '</button>').join('') + '</div>' +
     (F.destino === PASO() ? '<div class="card flat"><div class="aviso info">De paso: tiene <b>' + D.params.limite_paso_min + ' minutos</b> para salir por cualquiera de los dos portones. Si no sale, se avisa a todos.</div></div>' : '') + '</div>',
   motivo: () => '<div id="blk-motivo" class="stack tight">' + (F.destino === PASO() ? '' : '<span class="lbl">Motivo</span><div class="chips">' + MOTIVOS.map(m => '<button type="button" class="chip' + (F.motivo === m ? ' on' : '') + '" aria-pressed="' + (F.motivo === m) + '" data-a="f-motivo" data-v="' + h(m) + '">' + h(m) + '</button>').join('') + '</div>') +
     '<label class="f"><span>' + (F.destino === PASO() ? 'Hacia dónde va (opcional)' : 'Detalle: a quién busca o qué viene a hacer') + '</span><input type="text" data-i="f" data-k="motivo_detalle" maxlength="200" value="' + h(F.motivo_detalle) + '"></label></div>',
@@ -198,7 +217,7 @@ VISTAS.entrada = {
       BL.chapa() + BL.hist() + BL.foto('vehiculo', 'Foto de frente, con las personas', FOTO_AYUDA) + BL.tipo() + BL.desc() + BL.destino() + BL.motivo() + BL.ci() + BL.personas() + BL.carga() +
       '<div class="card flat small">Hora de entrada: <b class="mono">' + fmtHora(ahora()) + '</b> (se toma sola al registrar).</div>' +
       '<div id="f-faltan" role="alert"></div><button type="button" class="btn primary big" data-a="f-registrar">Registrar la entrada</button>' +
-      (F.chapa ? '<p class="center"><button type="button" class="linkbtn" data-a="f-era-salida">Este vehículo está saliendo y no tenía entrada</button></p>' : '') + '</div>';
+      '</div>';
   },
   listo: () => { if (F.chapa && !F.hist) buscarHist(); },
   alSalir: () => { if (F && F.tocado && !confirm('¿Descartar esta entrada sin registrarla?')) return false; F = null; return true; }
@@ -213,7 +232,7 @@ VISTAS.reingreso = {
       '<div class="center"><span class="placa xl">' + h(fmtChapa(F.chapa)) + '</span></div>' + BL.hist() +
       BL.foto('vehiculo', 'Foto de hoy, de frente, con las personas', FOTO_AYUDA) +
       '<div class="card stack tight"><h3>Datos de la última visita' + (x.entrada_ms ? ' · ' + (dias <= 0 ? 'hoy' : dias === 1 ? 'ayer' : 'hace ' + dias + ' días') : '') + '</h3>' +
-      '<dl class="datos"><dt>Conductor</dt><dd><b>' + h(F.conductor_nombre) + '</b> · CI ' + h(F.conductor_ci) + '</dd><dt>Vehículo</dt><dd>' + h(t.txt) + (F.descripcion ? ' · ' + h(F.descripcion) : '') + '</dd><dt>Va a</dt><dd>' + (F.destino ? '<span class="tag fill ' + (paso ? 'd-paso' : 'd-' + F.destino) + '">' + (paso ? 'Solo de paso' : h(F.destino)) + '</span>' : '<span class="tag warn">falta elegir</span>') + '</dd>' + (paso ? '' : '<dt>Motivo</dt><dd>' + (F.motivo ? h(F.motivo) + (F.motivo_detalle ? ' · ' + h(F.motivo_detalle) : '') : '<span class="tag warn">falta elegir</span>') + '</dd>') + '</dl>' +
+      '<dl class="datos"><dt>Conductor</dt><dd><b>' + h(F.conductor_nombre) + '</b> · CI ' + h(F.conductor_ci) + '</dd><dt>Vehículo</dt><dd>' + h(t.txt) + (F.descripcion ? ' · ' + h(F.descripcion) : '') + '</dd><dt>Va a</dt><dd>' + (F.destino ? (paso ? '<span class="tag fill d-paso">Solo de paso</span>' : marcaEst(F.destino) + '<b>' + h(F.destino) + '</b>') : '<span class="tag warn">falta elegir</span>') + '</dd>' + (paso ? '' : '<dt>Motivo</dt><dd>' + (F.motivo ? h(F.motivo) + (F.motivo_detalle ? ' · ' + h(F.motivo_detalle) : '') : '<span class="tag warn">falta elegir</span>') + '</dd>') + '</dl>' +
       (fotoAnt || x.foto_ci ? '<div class="antes">' + (fotoAnt ? '<div><div class="img" data-foto="' + h(fotoAnt) + '"' + (x.foto_vehiculo ? ' data-a="ver-foto-id" data-id="' + h(x.foto_vehiculo) + '" role="button" tabindex="0" aria-label="Ver la foto de la última visita"' : '') + '>' + t.ico + '</div><span class="hint">El vehículo la última vez</span></div>' : '') + (x.foto_ci ? '<div><div class="img" data-foto="' + h(x.foto_ci) + '" data-a="ver-foto" role="button" tabindex="0" aria-label="Ver la cédula registrada">🪪</div><span class="hint">Cédula registrada</span></div>' : '') + '</div><p class="hint">Toque una foto para verla grande y compare con el vehículo y con quien maneja hoy.</p>' : '') +
       '<button type="button" class="btn" data-a="re-cambiar">Cambió algo: otro conductor, destino o motivo</button></div>' +
       BL.personas() + BL.carga() + (paso ? '<div class="card flat"><div class="aviso info">De paso: tiene ' + D.params.limite_paso_min + ' minutos para salir.</div></div>' : '') +
@@ -241,7 +260,6 @@ ACC['f-mas'] = () => { F.otras = Math.min(99, F.otras + 1); F.tocado = true; rb(
 ACC['f-menos'] = () => { F.otras = Math.max(0, F.otras - 1); F.tocado = true; rb('personas'); };
 ACC['f-carga'] = el => { F.carga = el.dataset.v === 'si'; F.tocado = true; rb('carga'); };
 ACC['f-usar-hist'] = () => { const x = F.hist; if (!x) return; F.conocido = true; F.tocado = true; F.ant = F.ant || { conductor_ci: x.ultima_ci || '', conductor_nombre: x.ultimo_conductor || '', foto_ci: '' }; if (!F.tipo && x.ultimo_tipo) F.tipo = x.ultimo_tipo; F.conductor_nombre = x.ultimo_conductor || F.conductor_nombre; F.conductor_ci = x.ultima_ci || F.conductor_ci; if (!F.descripcion) F.descripcion = x.ultima_descripcion || ''; rb('hist'); rb('tipo'); rb('ci'); toast('Datos de la última visita cargados: verifique que sea la misma persona'); };
-ACC['f-era-salida'] = () => { const c = F.chapa; F = null; reemplazar('salidasin', { chapa: c }); };
 ACC['f-foto'] = async el => {
   const clase = el.dataset.clase; const d = await sacarFoto(guiaDe(clase)); if (!d || !F) return; const f = F; f.tocado = true;
   const foto = { data: d, id: '', estado: 'ok', ia: false, t: Date.now() }; f.fotos[clase] = foto;
@@ -278,7 +296,7 @@ ACC['f-registrar'] = async el => {
   if (!mov.foto_ci && !fotos.ci && !f.sin_documento && ciSinCambio(f) && f.ant.foto_ci) mov.foto_ci = f.ant.foto_ci;
   recordarConocido(mov);
   await encolar('entrada', { mov: mov, fotos: fotos }, f.id); F = null;
-  const lineas = ['<span class="tag fill ' + (paso ? 'd-paso' : 'd-' + mov.destino) + '">' + (paso ? 'Solo de paso' : h(mov.destino)) + '</span>', (f.otras + 1) + (f.otras ? ' personas' : ' persona') + ' · ' + (mov.carga ? 'con carga' : 'sin carga')];
+  const lineas = [paso ? '<span class="tag fill d-paso">Solo de paso</span>' : marcaEst(mov.destino) + ' <b>' + h(mov.destino) + '</b>', (f.otras + 1) + (f.otras ? ' personas' : ' persona') + ' · ' + (mov.carga ? 'con carga' : 'sin carga')];
   if (paso) lineas.push('Tiene hasta las <b class="mono">' + fmtHora(ahora() + limiteMs()) + '</b> para salir');
   const avisos = []; if (f.lista && f.lista.tipo === 'observado') avisos.push('<span><b>Chapa en observación.</b> ' + h(f.lista.nota || '') + ' Se avisó a los directores.</span>');
   if (!navigator.onLine) lineas.push('<span class="tag warn">Sin señal: se envía al volver la conexión</span>');
@@ -299,7 +317,7 @@ function avisosDe(m) {
 }
 function fichaMov(m, conFotos) {
   const t = TIPO[m.tipo] || TIPO.otro; const filas = [];
-  if (m.periodico === 'si') filas.push(['Pase', '<span class="tag fill d-periodico">Periódico</span> ' + h([m.motivo_detalle, m.destino].filter(Boolean).join(' · '))]); else if (m.destino) filas.push(['Destino', '<span class="tag fill ' + claseDestino(m) + '">' + h(m.destino) + '</span>']);
+  if (m.periodico === 'si') filas.push(['Pase', '<span class="tag fill d-periodico">Periódico</span> ' + h(m.motivo_detalle || '') + (m.destino ? ' · ' + marcaEst(m.destino) + h(m.destino) : '')]); else if (m.destino) filas.push(['Destino', marcaEst(m.destino) ? marcaEst(m.destino) + '<b>' + h(m.destino) + '</b>' : '<span class="tag fill ' + claseDestino(m) + '">' + h(m.destino) + '</span>']);
   if (m.motivo && m.periodico !== 'si') filas.push(['Motivo', h(m.motivo) + (m.motivo_detalle ? ' · ' + h(m.motivo_detalle) : '')]);
   filas.push(['Vehículo', h(t.txt) + (m.descripcion ? ' · ' + h(m.descripcion) : '')]);
   if (m.personas) filas.push(['Entraron', '<b>' + h(m.personas) + (m.personas === '1' ? ' persona' : ' personas') + '</b>']);
@@ -370,20 +388,44 @@ VISTAS.sinchapa = {
 ACC['ir-salidasin'] = () => ir('salidasin', {});
 let SS = null;
 const bloqueSS = () => '<div id="blk-ss" class="stack tight"><span class="lbl">¿Cuántas personas salen?</span><div class="stepper"><button type="button" data-a="ss-menos" aria-label="Una persona menos">−</button><span class="n" aria-live="polite">' + (SS.personas === null ? '?' : SS.personas) + '</span><button type="button" data-a="ss-mas" aria-label="Una persona más">+</button></div></div>';
+const bloqueSSFoto = () => { const f = SS.foto; return '<div id="blk-ss-foto" class="stack tight"><span class="lbl">Foto de frente, con las personas' + (enFase() ? ' (opcional)' : '') + '</span><div class="foto"><div class="img" role="button" tabindex="0" aria-label="' + (f ? 'Ver la foto' : 'Sacar la foto') + '" data-a="' + (f ? 'ver-foto' : 'ss-foto') + '"' + (f ? ' data-src="' + h(f.data) + '" style="background-image:url(' + h(f.data) + ')"' : '') + '>' + (f ? '' : '📷') + '</div><div class="info stack tight"><button type="button" class="btn ' + (f ? '' : 'primary') + '" data-a="ss-foto">📷 ' + (f ? 'Repetir la foto' : 'Sacar la foto') + '</button><span class="hint">' + (f ? 'Foto guardada.' : 'Es el único registro de quién salió: que se vean la chapa y las personas.') + '</span></div></div></div>'; };
 VISTAS.salidasin = {
-  html: a => { SS = { chapa: a.chapa || '', personas: null, obs: '', tipo: a.chapa ? 'auto' : 'a_pie' };
-    return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Salida sin entrada registrada</h2><div class="card warn"><div class="aviso">Este vehículo o persona no figura adentro. La salida queda marcada y se avisa a los directores. Verifique documentos y revise el baúl.</div></div>' +
-      '<label class="f"><span>Chapa (vacío si no tiene)</span><input type="text" class="chapa" data-i="ss-chapa" autocomplete="off" autocapitalize="characters" spellcheck="false" value="' + h(fmtChapa(SS.chapa)) + '"></label>' + bloqueSS() +
-      '<label class="f"><span>Quién es y qué explicó</span><textarea data-i="ss-obs" maxlength="300"></textarea></label><div id="ss-faltan" role="alert"></div><button type="button" class="btn primary big" data-a="ss-registrar">Registrar la salida</button></div>'; }
+  html: a => {
+    if (!SS || SS.de !== a) SS = { de: a, sid: nuevoId('s'), chapa: a.chapa || '', conChapa: !!a.chapa, personas: null, obs: '', nombre: '', ci: '', doc: false, baul: false, foto: null, mini: '' };
+    const fase = enFase();
+    return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Salida sin entrada registrada · ' + h(porton()) + '</h2>' +
+      (SS.conChapa ? '<div class="center"><span class="placa xl">' + h(fmtChapa(SS.chapa)) + '</span></div>' : '<label class="f"><span>Chapa (vacío si no tiene)</span><input type="text" class="chapa" data-i="ss-chapa" autocomplete="off" autocapitalize="characters" spellcheck="false" value="' + h(fmtChapa(SS.chapa)) + '"></label>') +
+      (fase ? '<div class="card warn"><div class="aviso"><b>No figura adentro.</b> Estamos en fase de implementación: la salida se registra igual y no genera alerta. Anote quién es, para que el app lo reconozca la próxima vez.</div></div>'
+            : '<div class="card bad"><div class="aviso"><b>No figura adentro: alguien entró sin registro.</b> Antes de abrir el portón, pida los documentos de todos, revise el baúl o la carga y pregunte por dónde y cuándo entró. Queda una alerta y se avisa a los directores.</div></div>') +
+      bloqueSSFoto() + bloqueSS() +
+      '<div class="row"><label class="f"><span>Nº de cédula</span><input type="text" inputmode="numeric" data-i="ss" data-k="ci" maxlength="20" autocomplete="off" value="' + h(SS.ci) + '"></label><label class="f" style="flex:2 1 200px"><span>Nombre del conductor</span><input type="text" data-i="ss" data-k="nombre" maxlength="120" autocomplete="off" autocapitalize="words" value="' + h(SS.nombre) + '"></label></div>' +
+      '<label class="check"><input type="checkbox" data-a="ss-check" data-k="doc"' + (SS.doc ? ' checked' : '') + '> Verifiqué los documentos</label><label class="check"><input type="checkbox" data-a="ss-check" data-k="baul"' + (SS.baul ? ' checked' : '') + '> Revisé el baúl o la carga</label>' +
+      '<label class="f"><span>' + (fase ? 'Observación (opcional)' : 'Qué explicó: por dónde y cuándo entró') + '</span><textarea data-i="ss" data-k="obs" maxlength="300">' + h(SS.obs) + '</textarea></label><div id="ss-faltan" role="alert"></div><button type="button" class="btn primary big" data-a="ss-registrar">Registrar la salida</button></div>';
+  },
+  alSalir: () => { SS = null; return true; }
 };
-INP['ss-chapa'] = el => { SS.chapa = normChapa(el.value); }; INP['ss-obs'] = el => { SS.obs = el.value; };
+INP['ss-chapa'] = el => { SS.chapa = normChapa(el.value); }; INP.ss = el => { SS[el.dataset.k] = el.value; };
+ACC['ss-check'] = el => { SS[el.dataset.k] = el.checked; };
 ACC['ss-mas'] = () => { SS.personas = SS.personas === null ? 1 : Math.min(99, SS.personas + 1); $('#blk-ss').outerHTML = bloqueSS(); };
 ACC['ss-menos'] = () => { SS.personas = SS.personas === null ? 0 : Math.max(0, SS.personas - 1); $('#blk-ss').outerHTML = bloqueSS(); };
+ACC['ss-foto'] = async () => {
+  const x = SS; const d = await sacarFoto(x.chapa ? 'auto' : 'libre'); if (!d || SS !== x) return;
+  const foto = { data: d, id: '' }; x.foto = foto; achicar(d, 150, .5).then(m => { x.mini = m; }); if ($('#blk-ss-foto')) $('#blk-ss-foto').outerHTML = bloqueSSFoto();
+  if (!navigator.onLine) return;
+  try { const r = await api({ accion: 'ia_foto', clase: 'salida', mov_id: x.sid, imagen: d }, { timeout: 45000 }); if (r && r.ok && x.foto === foto) { foto.id = r.foto; fotoGuardar(r.foto, d); } } catch (e) {}
+};
 ACC['ss-registrar'] = async el => {
-  const faltan = []; if (SS.personas === null) faltan.push('cuántas personas salen'); if (!SS.chapa && !SS.obs.trim()) faltan.push('la chapa o una nota de quién sale');
-  if (faltan.length) { $('#ss-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.join('; ') + '.</div>'; return; }
-  const ab = abiertoPorChapa(SS.chapa); if (ab) { toast('Esa chapa sí figura adentro: abriendo su salida'); return reemplazar('salida', { id: ab.id }); }
-  if (!exigirPorton()) return; el.disabled = true; const sid = nuevoId('s');
-  await encolar('salida', { sal_id: sid, chapa: SS.chapa, sin_entrada: true, personas_salida: SS.personas, salida_obs: SS.obs.trim(), tipo: SS.chapa ? 'otro' : 'a_pie', porton: porton(), hora_tel_ms: Date.now() }, sid);
-  const c = SS.chapa; SS = null; reemplazar('ok', { tipo: 'salida', chapa: c, lineas: ['Salida sin entrada registrada'], avisos: ['<span>Queda marcada como <b>salida sin entrada</b> y se avisa a los directores.</span>'], cuidado: true });
+  const x = SS, fase = enFase(), faltan = [];
+  if (x.personas === null) faltan.push('cuántas personas salen');
+  if (!fase && !x.foto) faltan.push('la foto de frente, con las personas');
+  if (!fase && !x.obs.trim()) faltan.push('qué explicó (por dónde y cuándo entró)');
+  if (!x.chapa && !x.obs.trim() && !x.nombre.trim()) faltan.push('la chapa, o quién es');
+  if (faltan.length) { $('#ss-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(h).join('; ') + '.</div>'; return; }
+  const ab = abiertoPorChapa(x.chapa); if (ab) { toast('Esa chapa sí figura adentro: abriendo su salida'); SS = null; return reemplazar('salida', { id: ab.id }); }
+  if (!exigirPorton()) return; el.disabled = true;
+  const cuerpo = { sal_id: x.sid, chapa: x.chapa, sin_entrada: true, personas_salida: x.personas, salida_obs: x.obs.trim(), conductor_nombre: x.nombre.trim(), conductor_ci: String(x.ci).trim(), revisado: [x.doc ? 'documentos' : '', x.baul ? 'baul' : ''].filter(Boolean), tipo: x.chapa ? 'otro' : 'a_pie', porton: porton(), hora_tel_ms: Date.now(), mini: x.mini || '', foto_salida: x.foto && x.foto.id ? x.foto.id : '' };
+  if (x.foto && !x.foto.id) cuerpo.fotos = { salida: x.foto.data };
+  await encolar('salida', cuerpo, x.sid); SS = null;
+  reemplazar('ok', fase ? { tipo: 'salida', chapa: x.chapa, lineas: ['Sin entrada registrada', '<span class="tag warn">Fase de implementación: sin alerta</span>'] }
+                        : { tipo: 'salida', chapa: x.chapa, lineas: ['Salida sin entrada registrada'], avisos: ['<span>Queda marcada como <b>salida sin entrada</b> y se avisa a los directores.</span>'], cuidado: true });
 };

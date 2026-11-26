@@ -1,5 +1,5 @@
 /**
- * Servidor del app "Portería" · portones Arroyito y Azotey (Google Apps Script) — versión 1.1.0
+ * Servidor del app "Portería" · portones Arroyito y Azotey (Google Apps Script) — versión 1.2.0
  * Estancias: Ypoti, Itavera y Guayevi (comparten los dos portones; el camino entre ellos es público).
  *
  * Es un proyecto SEPARADO de los otros apps (Registro de manejo, Orden de compra, Maquinaria): otro proyecto de
@@ -40,7 +40,7 @@
  * Actualización: pegar el archivo nuevo, guardar, ejecutar "instalar" (agrega hojas y columnas nuevas sin tocar los
  *   datos) y Implementar › Administrar implementaciones › lápiz › Versión "Nueva versión" › Implementar.
  */
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const CONFIG = {
   FOLDER_ID: '',           // vacío = se crea sola la carpeta CARPETA_NOMBRE en "Mi unidad" (el id queda en Propiedades)
   CARPETA_NOMBRE: 'Portería Arroyito-Azotey (base de datos)',
@@ -73,6 +73,7 @@ const CAB = {
   log: ['fecha', 'usuario_id', 'usuario', 'accion', 'ref', 'detalle', 'app_version']
 };
 const PARAMETROS_INICIALES = [
+  ['fase_implementacion', 'si', 'Fase de implementación: una salida sin entrada (o una entrada de quien figuraba adentro) se registra sin alerta ni aviso'],
   ['limite_paso_min', '40', 'Minutos que tiene un vehículo "de paso" para salir antes de la alerta'],
   ['aviso_ingresos', 'si', 'WhatsApp a los directores de la estancia cada vez que alguien ingresa con destino a ella'],
   ['aviso_paso', 'si', 'WhatsApp a todos cuando un vehículo de paso supera el límite'],
@@ -264,7 +265,7 @@ function estado_(u, b, forzar) {
   if (!forzar && String(b.rev || '') === rev) { base.igual = true; return base; }
   base.vivo = leer_('vivo').filas.map(vivoPub_);
   base.chapas = u.rol === 'visor' ? [] : leer_('chapas').filas.filter(c => si_(c.activo)).map(c => ({ chapa: c.chapa, tipo: c.tipo, categoria: c.categoria, titular: c.titular, estancia: c.estancia, hasta: String(c.hasta || '').slice(0, 10), nota: c.nota }));
-  const p = parametros_(); base.params = { limite_paso_min: limitePaso_(), horas_visita_larga: ent_(p.horas_visita_larga, 12), todos: esAdmin_(u) ? p : undefined };
+  const p = parametros_(); base.params = { limite_paso_min: limitePaso_(), horas_visita_larga: ent_(p.horas_visita_larga, 12), fase_implementacion: si_(p.fase_implementacion), todos: esAdmin_(u) ? p : undefined };
   base.config = { estancias: CONFIG.ESTANCIAS, paso: CONFIG.PASO, portones: CONFIG.PORTONES, categorias: CONFIG.CATEGORIAS, hoy: dia_(Date.now()), ia: !!prop_('ANTHROPIC_API_KEY') };
   return base;
 }
@@ -403,8 +404,9 @@ function entrada_(u, b) {
     if (lista && lista.tipo === 'observado') agregarAlerta_(v, 'chapa_observada');
     if (v.sin_documento) agregarAlerta_(v, 'sin_documento');
     // El mismo vehículo figuraba adentro: faltó registrar su salida. Se cierra la visita anterior y queda marcada.
-    const previo = abiertoPorChapa_(chapa);
-    if (previo) { previo.estado = 'salio'; previo.salida_en = v.entrada_en; previo.salida_ms = v.entrada_ms; previo.salida_obs = 'Sin salida registrada: se cerró al volver a entrar'; previo.mini = ''; agregarAlerta_(previo, 'sin_salida'); previo.minutos = String(Math.round((ms - Number(previo.entrada_ms)) / 60000)); guardarMov_(previo); agregarAlerta_(v, 'entrada_repetida'); }
+    const previo = abiertoPorChapa_(chapa); const fase = si_(parametros_().fase_implementacion);
+    if (previo) { previo.estado = 'salio'; previo.salida_en = v.entrada_en; previo.salida_ms = v.entrada_ms; previo.salida_obs = 'Sin salida registrada: se cerró al volver a entrar' + (fase ? ' (fase de implementación)' : ''); previo.mini = ''; previo.minutos = String(Math.round((ms - Number(previo.entrada_ms)) / 60000));
+      if (!fase) { agregarAlerta_(previo, 'sin_salida'); agregarAlerta_(v, 'entrada_repetida'); } guardarMov_(previo); }
     const mini = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]{100,16000}$/.test(String(m.mini || '')) ? m.mini : '';
     if (mini) { try { v.foto_mini = guardarFoto_(m.id, 'mini', mini); } catch (e) {} } // la miniatura acompaña la tarjeta también en el historial
     nuevaFila_(v, mini); indiceVehiculo_(v, 'entrada'); marcarProcesado_('mov_' + m.id);
@@ -435,10 +437,12 @@ function salida_(u, b) {
       if (b.id && vivoPorId_(String(b.id))) { marcarProcesado_('sal_' + sid); return Object.assign(estado_(u, b, true), { repetido: true }); }
       exigir_(si_(b.sin_entrada), 'Ese vehículo no figura adentro');
       exigir_(chapa || txt_(b.salida_obs, 300), 'Falta la chapa o una nota de quién sale');
-      const lista = chapaLista_(chapa);
-      const n = { id: sid, estado: 'salio', periodico: lista && lista.tipo === 'periodico' ? 'si' : '', fecha: dia_(ms), entrada_en: '', chapa: chapa, conductor_nombre: txt_(b.conductor_nombre, 120), conductor_ci: '', destino: '', motivo: '', tipo: CONFIG.TIPOS.indexOf(b.tipo) >= 0 ? b.tipo : 'otro', entrada_porton: '', salida_porton: porton, alertas: 'salida_sin_entrada', sin_chapa: chapa ? '' : 'si', entrada_ms: '', salida_en: iso_(ms), salida_ms: String(ms), salida_por: u.nombre, salida_por_id: u.id, personas_salida: String(pers), salida_obs: txt_(b.salida_obs, 300), revisado: lista_(b.revisado).join(','), foto_salida: fotoSalida, app_version: txt_(b.appv, 12) };
+      const lista = chapaLista_(chapa); const fase = si_(p.fase_implementacion); const esPer = !!(lista && lista.tipo === 'periodico');
+      // En fase de implementación es normal que salga quien entró antes de empezar a usar el app: se registra sin alerta.
+      const n = { id: sid, estado: 'salio', periodico: esPer ? 'si' : '', fecha: dia_(ms), entrada_en: '', chapa: chapa, conductor_nombre: txt_(b.conductor_nombre, 120), conductor_ci: String(b.conductor_ci || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20), destino: '', motivo: fase ? 'Sin entrada (fase de implementación)' : '', tipo: CONFIG.TIPOS.indexOf(b.tipo) >= 0 ? b.tipo : 'otro', entrada_porton: '', salida_porton: porton, alertas: fase ? '' : 'salida_sin_entrada', sin_chapa: chapa ? '' : 'si', entrada_ms: '', salida_en: iso_(ms), salida_ms: String(ms), salida_por: u.nombre, salida_por_id: u.id, personas_salida: String(pers), salida_obs: txt_(b.salida_obs, 300), revisado: lista_(b.revisado).join(','), foto_salida: fotoSalida, foto_mini: '', app_version: txt_(b.appv, 12) };
+      if (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{100,16000}$/.test(String(b.mini || ''))) { try { n.foto_mini = guardarFoto_(sid, 'mini', b.mini); } catch (e) {} }
       nuevaFila_(n, ''); marcarProcesado_('sal_' + sid);
-      if (!n.periodico && si_(p.aviso_novedades)) encolar_('novedad', n, ['salió un vehículo que no tenía entrada registrada', vehiculoTxt_(n), 'Salieron ' + pers + ' persona(s). ' + (n.salida_obs || 'Sin observaciones'), porton + ', ' + diaHora_(ms)], 'sinent');
+      if (!esPer && !fase && si_(p.aviso_novedades)) encolar_('novedad', n, ['salió un vehículo que no tenía entrada registrada', vehiculoTxt_(n), 'Salieron ' + pers + ' persona(s). ' + (n.conductor_nombre ? 'Conductor: ' + n.conductor_nombre + '. ' : '') + (n.salida_obs || 'Sin observaciones'), porton + ', ' + diaHora_(ms)], 'sinent');
       subirRev_(); purgarVivo_(); log_(u, 'salida_sin_entrada', sid, (chapa || 'sin chapa') + ' · ' + pers + ' pers.', b.appv);
       return Object.assign(estado_(u, b, true), { mov_id: sid, sin_entrada: true });
     }
@@ -623,7 +627,7 @@ function chapaBorrar_(u, b) {
 function paramGuardar_(u, b) {
   exigirAdmin_(u); const clave = String(b.clave || ''); const def = PARAMETROS_INICIALES.filter(p => p[0] === clave)[0]; exigir_(def, 'parámetro desconocido');
   let valor = txt_(b.valor, 40);
-  if (/^aviso_/.test(clave)) valor = si_(valor) ? 'si' : 'no'; else { const n = ent_(valor, null); exigir_(n !== null && n >= 0 && n <= 100000, 'El valor tiene que ser un número'); exigir_(clave !== 'limite_paso_min' || n >= 1, 'El límite tiene que ser de al menos 1 minuto'); valor = String(n); }
+  if (/^aviso_/.test(clave) || clave === 'fase_implementacion') valor = si_(valor) ? 'si' : 'no'; else { const n = ent_(valor, null); exigir_(n !== null && n >= 0 && n <= 100000, 'El valor tiene que ser un número'); exigir_(clave !== 'limite_paso_min' || n >= 1, 'El límite tiene que ser de al menos 1 minuto'); valor = String(n); }
   return conCandado_(() => {
     const f = leer_('parametros').filas.filter(x => x.clave === clave)[0];
     if (f) { f.valor = valor; escribir_('parametros', f); } else agregar_('parametros', { clave: clave, valor: valor, descripcion: def[2] });

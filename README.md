@@ -4,7 +4,7 @@ App de campo para los porteros de guardia de los dos portones que comparten las 
 
 Sigue la misma receta de los otros apps de campo (Registro de manejo, Orden de compra, Maquinaria): un PWA que funciona sin señal y un servidor en Google Apps Script con su propia planilla y su propia carpeta de Drive.
 
-- **Versión**: app 1.1.0 · servidor 1.1.0
+- **Versión**: app 1.2.0 · servidor 1.2.0
 - **App**: `index.html`, `sw.js`, `manifest.webmanifest`, `config.json`, iconos (se arman con `python3 build.py` desde `fuente/`)
 - **Servidor**: `servidor/porteria.gs` (un solo archivo; no contiene claves, chapas ni teléfonos)
 - **Pruebas**: `pruebas/` (el servidor real corre sobre un emulador de Apps Script; el app se prueba en Chrome)
@@ -21,7 +21,7 @@ Cada persona entra con un **código de acceso personal** (12 caracteres, tipo `X
 
 ## Qué hace el portero
 
-La pantalla del portón empieza por un solo campo: **primero, la chapa**. Al escribirla, el app decide solo.
+La pantalla del portón empieza por un solo campo: **primero, la chapa**. Debajo hay una llave **ENTRA / SALE**: el app marca lo que sugiere según lo que tiene registrado (SALE si ese vehículo figura adentro, ENTRA si no) y el portero puede cambiarlo. Si elige lo contrario de lo sugerido es porque algo no se registró, y el app lo avisa antes de continuar (ver *Fase de implementación*). Con la chapa y el sentido, el app decide solo.
 
 1. **Es un periódico**: pantalla verde «PERIÓDICO · ABRIR EL PORTÓN», sin foto ni datos. Queda el registro del paso (entrada o salida, según el último paso; el portero puede corregir el sentido).
 2. **Ese vehículo está adentro**: abre la **salida**. Muestra cuánto tiempo lleva adentro en días, horas, minutos y segundos (el reloj corre), la foto de la entrada, cuántas personas entraron, el conductor, la carga y el motivo. El portero cuenta cuántas salen; si no coincide, el app lo marca en rojo y pide verificar documentos y abrir el baúl.
@@ -40,6 +40,17 @@ Todo el que no es periódico se fotografía en cada entrada, de frente, con las 
 - **Otras personas**, **carga** (sí o no, qué lleva, foto opcional) y la **hora**, que se toma sola.
 
 **Maquinaria agrícola** tiene su propio botón: puede tener chapa o no, y pide decir qué máquina es. Bicicletas, peatones y motos sin chapa entran por «Entra sin chapa». Todos los que no tienen chapa salen eligiéndolos de la lista de los que están adentro. Si alguien sale y no tenía entrada, se registra como **salida sin entrada**.
+
+## Fase de implementación
+
+Mientras se empieza a usar el app es normal que salga un vehículo que entró antes de que hubiera registro. El administrador tiene una llave en **Más › Límite de paso, avisos y fase de implementación** (el servidor nace con ella encendida):
+
+- **Encendida**: la salida de una chapa que no figura adentro se registra igual, en verde, sin alerta ni aviso de WhatsApp; el app solo informa que no tenía entrada. Lo mismo para quien entra figurando adentro (faltó registrar su salida).
+- **Apagada**: esos casos son una señal roja. La salida sin entrada exige la foto y la explicación, pide verificar documentos y revisar el baúl, queda con la alerta `salida_sin_entrada` y se avisa a los directores.
+
+## Marcas de las estancias
+
+En los botones de destino y en las tarjetas de la base viva y del historial va la marca de la estancia en lugar del nombre (Ypoti e Itavera con su marca; Guayevi con una «G» hasta tener la suya). Están en `fuente/estilos.css` (`.m-ypoti`, `.m-itavera`, `.m-guayevi`).
 
 ## Periódicos
 
@@ -136,8 +147,8 @@ Las fotos quedan en Drive, en `fotos/AAAA-MM/DD`, y solo se ven desde el app con
 ## Pruebas
 
 ```
-node pruebas/servidor.test.js   # el servidor real sobre el emulador: 21 grupos
-node pruebas/app.test.js        # el app en Chrome contra ese servidor, con cámara simulada: 13 recorridos (necesita playwright)
+node pruebas/servidor.test.js   # el servidor real sobre el emulador: 22 grupos
+node pruebas/app.test.js        # el app en Chrome contra ese servidor, con cámara simulada: 14 recorridos (necesita playwright)
 node pruebas/local.js           # levanta el app en http://localhost:8765 con datos de prueba
 ```
 
