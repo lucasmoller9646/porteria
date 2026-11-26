@@ -1,0 +1,6 @@
+tokens.txt
+contrasenas*.txt
+*.zip
+node_modules/
+capturas/
+.DS_Store

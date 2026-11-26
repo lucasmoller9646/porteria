@@ -1,0 +1,796 @@
+/**
+ * Servidor del app "Portería" · portones Arroyito y Azotey (Google Apps Script) — versión 1.0.0
+ * Estancias: Ypoti, Itavera y Guayevi (comparten los dos portones; el camino entre ellos es público).
+ *
+ * Es un proyecto SEPARADO de los otros apps (Registro de manejo, Orden de compra, Maquinaria): otro proyecto de
+ * Apps Script, otra planilla y otra carpeta de Drive.
+ *
+ * Este archivo NO tiene ninguna clave ni ninguna chapa: puede estar en GitHub. Lo privado queda en
+ * Configuración del proyecto › Propiedades del script:
+ *   SECRETO            se crea solo (con él se guardan los tokens de acceso como HMAC; nunca el token en claro)
+ *   CHAPAS_INICIALES   opcional, solo para la instalación: chapas "patrón" separadas por coma (ej.: AAAA 123)
+ *   ADMIN_NOMBRE       opcional, nombre del primer administrador (por defecto "Administrador")
+ *   ANTHROPIC_API_KEY  para que la IA lea la chapa y la cédula en las fotos (opcional ANTHROPIC_MODEL)
+ *   WHATSAPP_TOKEN     token del usuario del sistema «whatsapp-api» (el mismo número de los otros apps)
+ *   WHATSAPP_PHONE_ID  identificador del número de WhatsApp (phone_number_id) · WHATSAPP_WABA_ID  identificador de la cuenta (WABA)
+ *   WHATSAPP_ACTIVO    "si" = envía de verdad; cualquier otro valor = solo registra como "simulado"
+ *   WHATSAPP_PRUEBA    si tiene un número, TODOS los avisos van solo a ese número
+ *   APP_URL            opcional, dirección del app para el botón «Ver el registro» (por defecto CONFIG.APP_URL)
+ *
+ * Qué hace:
+ *   1. Ingreso con un token personal (sirve de usuario y contraseña). Tres papeles: admin, portero y visor.
+ *      Solo el portero registra entradas y salidas; solo el admin carga usuarios y chapas.
+ *   2. Base viva (hoja 'vivo'): quién está adentro de los dos portones ahora y quién salió en las últimas 24 h.
+ *      Historial completo en 'movimientos_AAAA' (una fila por visita: entrada y salida en la misma fila).
+ *   3. Chapas "patrón" (pasan sin verificación) y chapas "en observación" (avisan al portero y a los directores).
+ *   4. La IA lee la chapa en la foto del vehículo y los datos en la foto de la cédula; el portero verifica.
+ *   5. Alertas: vehículo "de paso" que no sale en 40 minutos (parámetro), personas que no coinciden en la salida,
+ *      salida sin entrada, chapa en observación.
+ *   6. WhatsApp (modelos fijos aprobados por la Meta): ingreso a una estancia → directores de esa estancia;
+ *      de paso con demora → todos. Cola en la hoja 'whatsapp'; nunca manda dos veces el mismo aviso.
+ *
+ * Instalación (primera vez):
+ *   a) Proyecto nuevo en script.google.com, pegar este archivo, guardar. Zona horaria del proyecto: Asunción.
+ *   b) Propiedades del script: CHAPAS_INICIALES (y las claves de la IA y de WhatsApp cuando las tenga).
+ *   c) Ejecutar "instalar" y aceptar los permisos. Crea la carpeta, la planilla, los disparadores y el primer
+ *      administrador. El TOKEN DEL ADMINISTRADOR aparece UNA sola vez en el registro de ejecución.
+ *   d) Implementar › Nueva implementación › Aplicación web (Ejecutar como: Yo · Acceso: Cualquier persona).
+ *      La URL /exec va en config.json del app.
+ * Actualización: pegar el archivo nuevo, guardar, ejecutar "instalar" (agrega hojas y columnas nuevas sin tocar los
+ *   datos) y Implementar › Administrar implementaciones › lápiz › Versión "Nueva versión" › Implementar.
+ */
+const VERSION = '1.0.0';
+const CONFIG = {
+  FOLDER_ID: '',           // vacío = se crea sola la carpeta CARPETA_NOMBRE en "Mi unidad" (el id queda en Propiedades)
+  CARPETA_NOMBRE: 'Portería Arroyito-Azotey (base de datos)',
+  SHEET_NAME: 'Portería (base de datos)',
+  ZONA: 'America/Asuncion',
+  APP_URL: 'https://lucasmoller9646.github.io/porteria/',
+  ESTANCIAS: ['Ypoti', 'Itavera', 'Guayevi'],
+  PASO: 'De paso',
+  PORTONES: ['Arroyito', 'Azotey'],
+  TIPOS: ['auto', 'camioneta', 'camion', 'moto', 'bicicleta', 'a_pie', 'tractor', 'otro'],
+  WA: { api: 'v23.0' },   // el número (WHATSAPP_PHONE_ID) y la cuenta (WHATSAPP_WABA_ID) van en Propiedades del script
+  IA_MODELO: 'claude-haiku-5-5'
+};
+const TIPO_TXT = { auto: 'Auto', camioneta: 'Camioneta', camion: 'Camión', moto: 'Moto', bicicleta: 'Bicicleta', a_pie: 'Persona a pie', tractor: 'Tractor o máquina', otro: 'Vehículo' };
+// Las primeras columnas son las "livianas": el historial lee solo esas para filtrar y después trae las filas completas.
+const COLS_MOV = ['id', 'estado', 'patron', 'fecha', 'entrada_en', 'chapa', 'conductor_nombre', 'conductor_ci', 'destino', 'motivo', 'tipo',
+  'entrada_porton', 'salida_porton', 'alertas', 'descripcion', 'sin_chapa', 'chapa_ia', 'motivo_detalle', 'ci_ia', 'sin_documento',
+  'otras_personas', 'personas', 'carga', 'carga_detalle', 'entrada_ms', 'entrada_por', 'entrada_por_id', 'entrada_hora_tel', 'entrada_recibida_en',
+  'foto_vehiculo', 'foto_ci', 'foto_carga', 'salida_en', 'salida_ms', 'salida_por', 'salida_por_id', 'personas_salida', 'salida_obs', 'revisado',
+  'foto_salida', 'minutos', 'alerta_paso_en', 'anulado_por', 'anulado_motivo', 'actualizado_en', 'app_version'];
+const LIVIANAS = 14;
+const CAB = {
+  usuarios: ['id', 'nombre', 'rol', 'telefono', 'idioma', 'estancias', 'avisos', 'porton', 'token_hash', 'token_pista', 'activo', 'nota', 'creado_en', 'creado_por', 'ultimo_acceso'],
+  vivo: COLS_MOV.concat(['mini', 'hoja', 'fila']),
+  chapas: ['chapa', 'tipo', 'titular', 'nota', 'activo', 'agregado_por', 'agregado_en'],
+  vehiculos: ['chapa', 'visitas', 'primera_vez', 'ultima_entrada', 'ultimo_destino', 'ultimo_motivo', 'ultimo_tipo', 'ultimo_conductor', 'ultima_ci', 'ultima_descripcion', 'ultimo_sentido'],
+  parametros: ['clave', 'valor', 'descripcion'],
+  whatsapp: ['fecha', 'mov_id', 'evento', 'clave', 'para', 'numero', 'idioma', 'modelo', 'vars', 'estado', 'intentos', 'wamid', 'error', 'enviado_en'],
+  log: ['fecha', 'usuario_id', 'usuario', 'accion', 'ref', 'detalle', 'app_version']
+};
+const PARAMETROS_INICIALES = [
+  ['limite_paso_min', '40', 'Minutos que tiene un vehículo "de paso" para salir antes de la alerta'],
+  ['aviso_ingresos', 'si', 'WhatsApp a los directores de la estancia cada vez que alguien ingresa con destino a ella'],
+  ['aviso_paso', 'si', 'WhatsApp a todos cuando un vehículo de paso supera el límite'],
+  ['aviso_novedades', 'si', 'WhatsApp por novedades: personas que no coinciden, salida sin entrada, chapa en observación'],
+  ['aviso_salidas', 'no', 'WhatsApp a los directores de la estancia también en cada salida'],
+  ['horas_visita_larga', '12', 'Horas a partir de las cuales el app resalta una visita a una estancia (no manda aviso)'],
+  ['retencion_ci_dias', '0', 'Días que se guardan las fotos de las cédulas (0 = no se borran)']
+];
+const MODELOS = { ingreso: 'porteria_ingreso', alerta_paso: 'porteria_alerta_paso', novedad: 'porteria_novedad' };
+
+/* ---------- entrada del app ---------- */
+function doPost(e) {
+  let b = {};
+  try { b = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (err) { return json_({ ok: false, error: 'pedido inválido' }); }
+  try { const r = despachar_(b); flushLog_(); return json_(r); }
+  catch (err) {
+    try { flushLog_(); } catch (e2) {}
+    if (err && err.rechazo) return json_({ ok: false, error: err.message, sesion_invalida: !!err.sesion });
+    console.error('porteria ' + (b && b.accion) + ': ' + (err && err.stack || err));
+    return json_({ ok: false, interno: true, error: 'error del servidor: ' + (err && err.message || err) });
+  }
+}
+function doGet() { return ContentService.createTextOutput('Servidor de la portería listo (v' + VERSION + ')'); }
+function despachar_(b) {
+  const a = String(b.accion || '');
+  if (a === 'ping') return { ok: true, v: VERSION, hora: Date.now() };
+  const u = sesion_(b);
+  switch (a) {
+    case 'entrar': return entrar_(u, b);
+    case 'sync': return estado_(u, b, false);
+    case 'ia_foto': return iaFoto_(u, b);
+    case 'entrada': return entrada_(u, b);
+    case 'salida': return salida_(u, b);
+    case 'paso_patron': return pasoPatron_(u, b);
+    case 'patron_corregir': return patronCorregir_(u, b);
+    case 'vehiculo': return vehiculo_(u, b);
+    case 'historial': return historial_(u, b);
+    case 'mov': return movUno_(u, b);
+    case 'foto': return foto_(u, b);
+    case 'anular': return anular_(u, b);
+    case 'cerrar': return cerrar_(u, b);
+    case 'usuarios_lista': return usuariosLista_(u);
+    case 'usuario_guardar': return usuarioGuardar_(u, b);
+    case 'chapa_guardar': return chapaGuardar_(u, b);
+    case 'chapa_borrar': return chapaBorrar_(u, b);
+    case 'param_guardar': return paramGuardar_(u, b);
+    case 'whatsapp_estado': return whatsappEstado_(u, b);
+    case 'whatsapp_prueba': return whatsappPrueba_(u, b);
+  }
+  throw rechazo_('acción desconocida: ' + a);
+}
+
+/* ---------- utilidades ---------- */
+let SS_ = null, LOG_ = [], PROPS_ = null; const HOJAS_ = {}, CABS_ = {}, TABLAS_ = {};
+function props_() { return PropertiesService.getScriptProperties(); }
+function prop_(k) { if (!PROPS_) PROPS_ = props_().getProperties(); const v = PROPS_[k]; return v === undefined || v === null ? '' : String(v); }
+function setProp_(k, v) { props_().setProperty(k, String(v)); if (PROPS_) PROPS_[k] = String(v); }
+function cache_() { try { return CacheService.getScriptCache(); } catch (e) { return null; } }
+function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+function rechazo_(msg, sesion) { const e = new Error(msg); e.rechazo = true; if (sesion) e.sesion = true; return e; }
+function exigir_(cond, msg) { if (!cond) throw rechazo_(msg); }
+function txt_(v, max) { return String(v === undefined || v === null ? '' : v).replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, max || 300); }
+function si_(v) { const s = String(v === undefined || v === null ? '' : v).toLowerCase().trim(); return s === 'si' || s === 'sí' || s === 'true' || s === '1' || s === 'x'; }
+function lista_(v) { return (Array.isArray(v) ? v : String(v === undefined || v === null ? '' : v).split(/[|,;]/)).map(x => String(x).trim()).filter(Boolean); }
+function ent_(v, def) { const s = String(v === undefined || v === null ? '' : v).trim().replace(',', '.'); if (s === '') return def; const n = Math.round(Number(s)); return isFinite(n) ? n : def; }
+function idValido_(id) { return /^[A-Za-z0-9_-]{8,60}$/.test(String(id || '')); }
+function nuevoId_(pref) { return pref + Utilities.getUuid().replace(/-/g, '').slice(0, 14); }
+function hex_(bytes) { return bytes.map(b => ('0' + (b & 255).toString(16)).slice(-2)).join(''); }
+function iso_(ms) { return Utilities.formatDate(new Date(Number(ms)), CONFIG.ZONA, "yyyy-MM-dd'T'HH:mm:ssXXX"); }
+function dia_(ms) { return Utilities.formatDate(new Date(Number(ms)), CONFIG.ZONA, 'yyyy-MM-dd'); }
+function diaHora_(ms) { return Utilities.formatDate(new Date(Number(ms)), CONFIG.ZONA, 'dd/MM HH:mm'); }
+function normChapa_(s) { return String(s === undefined || s === null ? '' : s).toUpperCase().normalize('NFD').replace(/[^A-Z0-9]/g, '').slice(0, 12); }
+function fmtChapa_(c) { c = String(c || ''); let m = /^([A-Z]{3,4})(\d{3})$/.exec(c) || /^(\d{3})([A-Z]{4})$/.exec(c); return m ? m[1] + ' ' + m[2] : c; }
+function duracionTxt_(min) { min = Math.max(0, Math.round(min)); const d = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60; return (d ? d + ' d ' : '') + (d || h ? h + ' h ' : '') + m + ' min'; }
+function telefono_(v) {
+  let d = String(v === undefined || v === null ? '' : v).replace(/\D/g, ''); if (!d) return '';
+  if (/^5950\d{9}$/.test(d)) d = '595' + d.slice(4);
+  else if (/^0\d{9}$/.test(d)) d = '595' + d.slice(1);
+  else if (/^9\d{8}$/.test(d)) d = '595' + d;
+  return d;
+}
+function conCandado_(fn) { const lock = LockService.getScriptLock(); lock.waitLock(25000); try { return fn(); } finally { try { SpreadsheetApp.flush(); } catch (e) {} lock.releaseLock(); } }
+
+/* ---------- planilla ---------- */
+function carpeta_() {
+  let id = CONFIG.FOLDER_ID || prop_('FOLDER_ID');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) {} }
+  const it = DriveApp.getFoldersByName(CONFIG.CARPETA_NOMBRE); const c = it.hasNext() ? it.next() : DriveApp.createFolder(CONFIG.CARPETA_NOMBRE);
+  setProp_('FOLDER_ID', c.getId()); return c;
+}
+const SUBS_ = {};
+function subcarpeta_(padre, nombre) { const k = padre.getId() + '/' + nombre; if (SUBS_[k]) return SUBS_[k]; const it = padre.getFoldersByName(nombre); return SUBS_[k] = it.hasNext() ? it.next() : padre.createFolder(nombre); }
+function planilla_() {
+  if (SS_) return SS_;
+  const id = prop_('SHEET_ID');
+  if (id) { SS_ = SpreadsheetApp.openById(id); return SS_; }
+  const ss = SpreadsheetApp.create(CONFIG.SHEET_NAME);
+  try { const f = DriveApp.getFileById(ss.getId()); f.moveTo(carpeta_()); } catch (e) {}
+  try { ss.setSpreadsheetTimeZone(CONFIG.ZONA); } catch (e) {}
+  setProp_('SHEET_ID', ss.getId()); SS_ = ss; return ss;
+}
+function cabDe_(nombre) { return CAB[nombre] || (/^movimientos_\d{4}$/.test(nombre) ? COLS_MOV : null); }
+function hoja_(nombre) {
+  if (HOJAS_[nombre]) return HOJAS_[nombre];
+  const ss = planilla_(); let h = ss.getSheetByName(nombre); const esperada = cabDe_(nombre);
+  if (!h) {
+    exigir_(esperada, 'hoja desconocida: ' + nombre);
+    h = ss.insertSheet(nombre);
+    h.getRange(1, 1, h.getMaxRows(), Math.max(h.getMaxColumns(), esperada.length)).setNumberFormat('@');
+    h.getRange(1, 1, 1, esperada.length).setValues([esperada]).setFontWeight('bold'); h.setFrozenRows(1);
+    CABS_[nombre] = esperada.slice();
+  } else {
+    const n = h.getLastColumn(); let cab = n ? h.getRange(1, 1, 1, n).getValues()[0].map(x => String(x).trim()) : [];
+    const faltan = (esperada || []).filter(k => cab.indexOf(k) < 0);
+    if (faltan.length) { h.getRange(1, cab.length + 1, 1, faltan.length).setNumberFormat('@').setValues([faltan]).setFontWeight('bold'); cab = cab.concat(faltan); }
+    CABS_[nombre] = cab;
+  }
+  HOJAS_[nombre] = h; return h;
+}
+function cab_(nombre) { hoja_(nombre); return CABS_[nombre]; }
+function valor_(v) {
+  if (v === null || v === undefined) return '';
+  if (Object.prototype.toString.call(v) === '[object Date]') return isNaN(v.getTime()) ? '' : Utilities.formatDate(v, CONFIG.ZONA, "yyyy-MM-dd'T'HH:mm:ssXXX");
+  return String(v);
+}
+function celda_(v) { return v === undefined || v === null ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v)); }
+function leer_(nombre) {
+  if (TABLAS_[nombre]) return TABLAS_[nombre];
+  const h = hoja_(nombre), cab = cab_(nombre), n = h.getLastRow(), filas = [];
+  if (n > 1) h.getRange(2, 1, n - 1, cab.length).getValues().forEach((r, i) => { const o = { _fila: i + 2 }; for (let j = 0; j < cab.length; j++) o[cab[j]] = valor_(r[j]); filas.push(o); });
+  return TABLAS_[nombre] = { filas: filas };
+}
+function agregar_(nombre, o) {
+  const h = hoja_(nombre), cab = cab_(nombre), fila = h.getLastRow() + 1;
+  h.getRange(fila, 1, 1, cab.length).setNumberFormat('@').setValues([cab.map(k => celda_(o[k]))]);
+  const c = Object.assign({}, o, { _fila: fila }); if (TABLAS_[nombre]) TABLAS_[nombre].filas.push(c); return fila;
+}
+function escribir_(nombre, o) { const h = hoja_(nombre), cab = cab_(nombre); h.getRange(o._fila, 1, 1, cab.length).setNumberFormat('@').setValues([cab.map(k => celda_(o[k]))]); }
+function borrar_(nombre, filas) { const h = hoja_(nombre); filas.slice().sort((a, b) => b - a).forEach(f => h.deleteRow(f)); delete TABLAS_[nombre]; }
+function filaDe_(nombre, fila) { const h = hoja_(nombre), cab = cab_(nombre); if (fila < 2 || fila > h.getLastRow()) return null; const r = h.getRange(fila, 1, 1, cab.length).getValues()[0]; const o = { _fila: fila }; cab.forEach((k, j) => o[k] = valor_(r[j])); return o; }
+function log_(u, accion, ref, detalle, appv) { LOG_.push({ fecha: iso_(Date.now()), usuario_id: u ? u.id : '', usuario: u ? u.nombre : '', accion: accion, ref: ref || '', detalle: txt_(detalle, 500), app_version: appv || '' }); }
+function flushLog_() { if (!LOG_.length) return; const l = LOG_; LOG_ = []; const h = hoja_('log'), cab = cab_('log'), fila = h.getLastRow() + 1; h.getRange(fila, 1, l.length, cab.length).setNumberFormat('@').setValues(l.map(o => cab.map(k => celda_(o[k])))); }
+function parametros_() { const o = {}; PARAMETROS_INICIALES.forEach(p => o[p[0]] = p[1]); leer_('parametros').filas.forEach(f => { if (f.clave) o[f.clave] = f.valor; }); return o; }
+function limitePaso_() { const n = ent_(parametros_().limite_paso_min, 40); return n > 0 ? n : 40; }
+function rev_() { return prop_('REV') || '0'; }
+function subirRev_() { const r = String(Date.now()); setProp_('REV', r); return r; }
+
+/* ---------- tokens y sesión ---------- */
+function secreto_() { let s = prop_('SECRETO'); if (!s) { s = Utilities.getUuid() + Utilities.getUuid(); setProp_('SECRETO', s); } return s; }
+function normToken_(t) { return String(t === undefined || t === null ? '' : t).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+function hashToken_(t) { return hex_(Utilities.computeHmacSha256Signature('token|' + normToken_(t), secreto_())); }
+function tokenNuevo_() {
+  // 12 caracteres sin los que se confunden (0/O, 1/I): 32^12 combinaciones. Se muestra una sola vez; se guarda solo el HMAC.
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + '|' + Utilities.getUuid() + '|' + Date.now() + '|' + Math.random());
+  let s = ''; for (let i = 0; i < 12; i++) s += A[(bytes[i] & 255) % 32];
+  return s.slice(0, 4) + '-' + s.slice(4, 8) + '-' + s.slice(8, 12);
+}
+function usuarios_() {
+  const c = cache_(); const hit = c && c.get('usuarios');
+  if (hit) { try { return JSON.parse(hit); } catch (e) {} }
+  const us = leer_('usuarios').filas.map(f => ({ id: f.id, nombre: f.nombre, rol: f.rol, telefono: f.telefono, idioma: f.idioma || 'es', estancias: f.estancias, avisos: f.avisos, porton: f.porton, token_hash: f.token_hash, activo: f.activo }));
+  if (c) try { c.put('usuarios', JSON.stringify(us), 600); } catch (e) {}
+  return us;
+}
+function olvidarUsuarios_() { const c = cache_(); if (c) try { c.remove('usuarios'); } catch (e) {} }
+function sesion_(b) {
+  const t = normToken_(b.token);
+  if (t.length < 10) throw rechazo_('Falta el código de acceso', true);
+  const h = hashToken_(t); const u = usuarios_().filter(x => x.token_hash === h && si_(x.activo))[0];
+  if (!u) { Utilities.sleep(400); throw rechazo_('Código de acceso inválido o dado de baja', true); }
+  return u;
+}
+function pub_(u) { return { id: u.id, nombre: u.nombre, rol: u.rol, porton: u.porton || '', estancias: lista_(u.estancias), idioma: u.idioma || 'es' }; }
+function esAdmin_(u) { return u.rol === 'admin'; }
+function exigirPortero_(u) { exigir_(u.rol === 'portero', 'Solo el portero de guardia puede registrar entradas y salidas'); }
+function exigirAdmin_(u) { exigir_(esAdmin_(u), 'Solo el administrador puede hacer esto'); }
+function entrar_(u, b) {
+  const f = leer_('usuarios').filas.filter(x => x.id === u.id)[0];
+  if (f) { f.ultimo_acceso = iso_(Date.now()); escribir_('usuarios', f); }
+  log_(u, 'entrar', '', txt_(b.disp, 40), b.appv);
+  return estado_(u, b, true);
+}
+
+/* ---------- base viva ---------- */
+function vivoPub_(f) { const o = {}; COLS_MOV.forEach(k => o[k] = f[k]); o.entrada_ms = Number(f.entrada_ms) || 0; o.salida_ms = Number(f.salida_ms) || 0; if (f.estado === 'adentro' && f.mini) o.mini = f.mini; return o; }
+function estado_(u, b, forzar) {
+  const rev = rev_(); const base = { ok: true, v: VERSION, hora: Date.now(), usuario: pub_(u), rev: rev };
+  if (!forzar && String(b.rev || '') === rev) { base.igual = true; return base; }
+  base.vivo = leer_('vivo').filas.map(vivoPub_);
+  base.chapas = u.rol === 'visor' ? [] : leer_('chapas').filas.filter(c => si_(c.activo)).map(c => ({ chapa: c.chapa, tipo: c.tipo, titular: c.titular, nota: c.nota }));
+  const p = parametros_(); base.params = { limite_paso_min: limitePaso_(), horas_visita_larga: ent_(p.horas_visita_larga, 12), todos: esAdmin_(u) ? p : undefined };
+  base.config = { estancias: CONFIG.ESTANCIAS, paso: CONFIG.PASO, portones: CONFIG.PORTONES, ia: !!prop_('ANTHROPIC_API_KEY') };
+  return base;
+}
+function abiertoPorChapa_(chapa) { if (!chapa) return null; return leer_('vivo').filas.filter(f => f.estado === 'adentro' && f.chapa === chapa)[0] || null; }
+function vivoPorId_(id) { return leer_('vivo').filas.filter(f => f.id === id)[0] || null; }
+function hojaMov_(ms) { return 'movimientos_' + Utilities.formatDate(new Date(Number(ms)), CONFIG.ZONA, 'yyyy'); }
+function guardarMov_(v) {
+  // v es la fila de 'vivo' (con hoja y fila del historial). Reescribe la fila del historial y la de vivo.
+  v.actualizado_en = iso_(Date.now());
+  let f = v.hoja && Number(v.fila) ? filaDe_(v.hoja, Number(v.fila)) : null;
+  if (!f || f.id !== v.id) { const r = buscarMov_(v.id); f = r ? r.fila : null; if (r) { v.hoja = r.hoja; v.fila = String(r.fila._fila); } }
+  if (f) { const o = { _fila: f._fila }; COLS_MOV.forEach(k => o[k] = v[k]); escribir_(v.hoja, o); }
+  if (v._fila) escribir_('vivo', v);
+}
+function hojasMov_() { return planilla_().getSheets().map(h => h.getName()).filter(n => /^movimientos_\d{4}$/.test(n)).sort().reverse(); }
+function buscarMov_(id) {
+  const hs = hojasMov_();
+  for (let i = 0; i < hs.length; i++) {
+    const h = hoja_(hs[i]), cab = cab_(hs[i]), n = h.getLastRow(), c = cab.indexOf('id') + 1; if (n < 2 || !c) continue;
+    const ids = h.getRange(2, c, n - 1, 1).getValues();
+    for (let j = ids.length - 1; j >= 0; j--) if (String(ids[j][0]) === id) return { hoja: hs[i], fila: filaDe_(hs[i], j + 2) };
+  }
+  return null;
+}
+function purgarVivo_() {
+  const limite = Date.now() - 24 * 3600000;
+  const viejas = leer_('vivo').filas.filter(f => f.estado !== 'adentro' && (Number(f.salida_ms) || Number(f.entrada_ms) || 0) < limite).map(f => f._fila);
+  if (viejas.length) borrar_('vivo', viejas);
+}
+function proxPaso_() {
+  const lim = limitePaso_() * 60000; let prox = 0;
+  leer_('vivo').filas.forEach(f => { if (f.estado === 'adentro' && f.destino === CONFIG.PASO && !si_(f.patron) && !f.alerta_paso_en) { const t = Number(f.entrada_ms) + lim; if (!prox || t < prox) prox = t; } });
+  setProp_('PROX_PASO', prox ? String(prox) : '');
+}
+function horaTel_(b) {
+  // Hora del hecho según el teléfono, corregida por la diferencia de reloj con el servidor (sirve también para lo cargado sin señal).
+  const ahora = Date.now(); let t = Number(b.hora_tel_ms) || 0; const env = Number(b.enviado_ms) || 0;
+  if (!t) return ahora;
+  if (env) { const dif = ahora - env; if (Math.abs(dif) > 90000) t += dif; }
+  if (t > ahora) t = ahora; if (t < ahora - 7 * 86400000) t = ahora;
+  return t;
+}
+function chapaLista_(chapa) { if (!chapa) return null; return leer_('chapas').filas.filter(c => c.chapa === chapa && si_(c.activo))[0] || null; }
+function agregarAlerta_(v, a) { const l = lista_(v.alertas); if (l.indexOf(a) < 0) l.push(a); v.alertas = l.join(','); }
+
+/* ---------- fotos ---------- */
+function guardarFoto_(movId, clase, dataUrl) {
+  const m = /^data:(image\/jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
+  exigir_(m && m[2].length < 4000000, 'foto inválida o demasiado grande');
+  exigir_(idValido_(movId) && /^(vehiculo|ci|carga|salida)$/.test(clase), 'foto sin referencia');
+  const ahora = Date.now(); const dir = subcarpeta_(subcarpeta_(subcarpeta_(carpeta_(), 'fotos'), Utilities.formatDate(new Date(ahora), CONFIG.ZONA, 'yyyy-MM')), Utilities.formatDate(new Date(ahora), CONFIG.ZONA, 'dd'));
+  const f = dir.createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), 'image/jpeg', 'por_' + movId + '_' + clase + '.jpg'));
+  f.setDescription('porteria'); return f.getId();
+}
+function fotoDe_(mov, fotos, clase) {
+  // El app manda el id de la foto ya subida (ia_foto) o la foto misma (cuando se cargó sin señal).
+  const id = String(mov['foto_' + clase] || '');
+  if (/^[A-Za-z0-9_-]{15,80}$/.test(id)) return id;
+  if (fotos && fotos[clase]) return guardarFoto_(mov.id, clase, fotos[clase]);
+  return '';
+}
+function foto_(u, b) {
+  const id = String(b.id || ''); exigir_(/^[A-Za-z0-9_-]{15,80}$/.test(id), 'foto desconocida');
+  let f; try { f = DriveApp.getFileById(id); } catch (e) { throw rechazo_('la foto ya no está disponible'); }
+  exigir_(f.getDescription() === 'porteria' && !f.isTrashed(), 'la foto ya no está disponible');
+  return { ok: true, id: id, imagen: 'data:image/jpeg;base64,' + Utilities.base64Encode(f.getBlob().getBytes()) };
+}
+
+/* ---------- IA: lee la chapa y la cédula ---------- */
+const IA_PROMPT = {
+  vehiculo: 'La foto fue tomada en la portería de una estancia en Paraguay y muestra un vehículo (auto, camioneta, camión, moto, bicicleta, tractor) o una persona a pie que quiere pasar. Lea la chapa (matrícula). Formatos habituales: Paraguay Mercosur 4 letras + 3 números (AAAA 123), Paraguay anterior 3 letras + 3 números (ABC 123), motos 3 números + 4 letras (123 AAAA); también puede ser de Brasil (ABC1D23 o ABC1234) o de Argentina (AB 123 CD). Si la chapa no se ve o no se lee con seguridad, no invente: use null. Cuente las personas que se ven dentro o sobre el vehículo. Responda SOLO con JSON, sin texto alrededor: {"chapa": "letras y números sin espacios ni guiones, o null", "tipo": "auto" | "camioneta" | "camion" | "moto" | "bicicleta" | "a_pie" | "tractor" | "otro", "descripcion": "marca, modelo y color en pocas palabras", "personas_visibles": número o null, "confianza": "alta" | "media" | "baja"}',
+  ci: 'La foto muestra un documento de identidad presentado en una portería (normalmente la cédula de identidad civil de Paraguay; puede ser de otro país, una licencia de conducir o un pasaporte). Transcriba exactamente lo impreso, sin corregir ni completar. Si un dato no se lee con seguridad, use null. Responda SOLO con JSON, sin texto alrededor: {"tipo_documento": "cedula_py" | "cedula_extranjera" | "licencia" | "pasaporte" | "otro", "numero": "número del documento, sin puntos ni espacios", "nombres": "nombres", "apellidos": "apellidos", "nacimiento": "AAAA-MM-DD o null", "vencimiento": "AAAA-MM-DD o null", "confianza": "alta" | "media" | "baja"}'
+};
+function iaFoto_(u, b) {
+  exigirPortero_(u);
+  const clase = String(b.clase || ''); const fotoId = guardarFoto_(String(b.mov_id || ''), clase, b.imagen);
+  const r = { ok: true, foto: fotoId, clase: clase, ia: false, lectura: null };
+  if (!IA_PROMPT[clase]) return r;
+  const key = prop_('ANTHROPIC_API_KEY'); if (!key) return r;
+  const data = String(b.imagen).replace(/^data:image\/jpeg;base64,/, '');
+  const cuerpo = { model: prop_('ANTHROPIC_MODEL') || CONFIG.IA_MODELO, max_tokens: 300, messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: data } }, { type: 'text', text: IA_PROMPT[clase] + ' La foto puede estar girada o tomada de noche.' }] }] };
+  let res; try { res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, payload: JSON.stringify(cuerpo), muteHttpExceptions: true }); } catch (e) { r.ia_error = 'sin conexión con la IA'; return r; }
+  if (res.getResponseCode() !== 200) { r.ia_error = 'la IA respondió ' + res.getResponseCode(); return r; }
+  let t = ''; try { t = (JSON.parse(res.getContentText()).content || []).map(c => c.text || '').join(''); } catch (e) {}
+  const j = /\{[\s\S]*\}/.exec(t); let o = null; try { o = j ? JSON.parse(j[0]) : null; } catch (e) { o = null; }
+  r.ia = true; if (!o) return r;
+  const conf = ['alta', 'media', 'baja'].indexOf(o.confianza) >= 0 ? o.confianza : 'media';
+  if (clase === 'vehiculo') r.lectura = { chapa: normChapa_(o.chapa), tipo: CONFIG.TIPOS.indexOf(o.tipo) >= 0 ? o.tipo : '', descripcion: txt_(o.descripcion, 80), personas_visibles: ent_(o.personas_visibles, null), confianza: conf };
+  else r.lectura = { tipo_documento: txt_(o.tipo_documento, 30), numero: String(o.numero === null || o.numero === undefined ? '' : o.numero).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20), nombres: txt_(o.nombres, 80), apellidos: txt_(o.apellidos, 80), nacimiento: /^\d{4}-\d{2}-\d{2}$/.test(String(o.nacimiento)) ? o.nacimiento : '', vencimiento: /^\d{4}-\d{2}-\d{2}$/.test(String(o.vencimiento)) ? o.vencimiento : '', confianza: conf };
+  return r;
+}
+
+/* ---------- entrada ---------- */
+function yaProcesado_(k) { const c = cache_(); return !!(c && c.get(k)); }
+function marcarProcesado_(k) { const c = cache_(); if (c) try { c.put(k, '1', 21600); } catch (e) {} }
+function indiceVehiculo_(v, sentido) {
+  if (!v.chapa) return;
+  const t = leer_('vehiculos'); let f = t.filas.filter(x => x.chapa === v.chapa)[0];
+  const datos = { ultima_entrada: v.entrada_en, ultimo_destino: v.destino, ultimo_motivo: v.motivo, ultimo_tipo: v.tipo, ultimo_conductor: v.conductor_nombre, ultima_ci: v.conductor_ci, ultima_descripcion: v.descripcion, ultimo_sentido: sentido || 'entrada' };
+  if (f) { Object.assign(f, datos); f.visitas = String((ent_(f.visitas, 0)) + 1); escribir_('vehiculos', f); }
+  else agregar_('vehiculos', Object.assign({ chapa: v.chapa, visitas: '1', primera_vez: v.entrada_en }, datos));
+}
+function nuevaFila_(v, mini) {
+  v.hoja = hojaMov_(Number(v.entrada_ms) || Number(v.salida_ms) || Date.now());
+  v.actualizado_en = iso_(Date.now());
+  v.fila = String(agregar_(v.hoja, v));
+  agregar_('vivo', Object.assign({}, v, { mini: mini || '' }));
+}
+function entrada_(u, b) {
+  exigirPortero_(u);
+  const m = b.mov || {}; exigir_(idValido_(m.id), 'registro sin identificador');
+  return conCandado_(() => {
+    if (yaProcesado_('mov_' + m.id) || vivoPorId_(m.id)) return Object.assign(estado_(u, b, true), { mov_id: m.id, repetido: true });
+    const ahora = Date.now(); const ms = horaTel_(m);
+    const tipo = CONFIG.TIPOS.indexOf(m.tipo) >= 0 ? m.tipo : 'otro';
+    const chapa = normChapa_(m.chapa); const sinChapa = !chapa;
+    const destino = String(m.destino || ''); exigir_(destino === CONFIG.PASO || CONFIG.ESTANCIAS.indexOf(destino) >= 0, 'Falta elegir a dónde va');
+    const motivo = txt_(m.motivo, 60); exigir_(motivo, 'Falta el motivo');
+    const otras = Math.max(0, Math.min(200, ent_(m.otras_personas, 0)));
+    exigir_(CONFIG.PORTONES.indexOf(m.porton) >= 0, 'Falta elegir el portón');
+    const lista = chapaLista_(chapa);
+    const v = {
+      id: m.id, estado: 'adentro', patron: lista && lista.tipo === 'patron' ? 'si' : '', fecha: dia_(ms), entrada_en: iso_(ms), chapa: chapa,
+      conductor_nombre: txt_(m.conductor_nombre, 120), conductor_ci: String(m.conductor_ci || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20),
+      destino: destino, motivo: motivo, tipo: tipo, entrada_porton: CONFIG.PORTONES.indexOf(m.porton) >= 0 ? m.porton : '', salida_porton: '', alertas: '',
+      descripcion: txt_(m.descripcion, 80), sin_chapa: sinChapa ? 'si' : '', chapa_ia: normChapa_(m.chapa_ia), motivo_detalle: txt_(m.motivo_detalle, 200),
+      ci_ia: txt_(m.ci_ia, 200), sin_documento: si_(m.sin_documento) ? 'si' : '', otras_personas: String(otras), personas: String(otras + 1),
+      carga: si_(m.carga) ? 'si' : 'no', carga_detalle: txt_(m.carga_detalle, 200), entrada_ms: String(ms), entrada_por: u.nombre, entrada_por_id: u.id,
+      entrada_hora_tel: Number(m.hora_tel_ms) ? iso_(Number(m.hora_tel_ms)) : '', entrada_recibida_en: iso_(ahora),
+      foto_vehiculo: fotoDe_(m, b.fotos, 'vehiculo'), foto_ci: fotoDe_(m, b.fotos, 'ci'), foto_carga: fotoDe_(m, b.fotos, 'carga'), app_version: txt_(b.appv, 12)
+    };
+    if (lista && lista.tipo === 'observado') agregarAlerta_(v, 'chapa_observada');
+    if (v.sin_documento) agregarAlerta_(v, 'sin_documento');
+    // El mismo vehículo figuraba adentro: faltó registrar su salida. Se cierra la visita anterior y queda marcada.
+    const previo = abiertoPorChapa_(chapa);
+    if (previo) { previo.estado = 'salio'; previo.salida_en = v.entrada_en; previo.salida_ms = v.entrada_ms; previo.salida_obs = 'Sin salida registrada: se cerró al volver a entrar'; previo.mini = ''; agregarAlerta_(previo, 'sin_salida'); previo.minutos = String(Math.round((ms - Number(previo.entrada_ms)) / 60000)); guardarMov_(previo); agregarAlerta_(v, 'entrada_repetida'); }
+    const mini = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]{100,16000}$/.test(String(m.mini || '')) ? m.mini : '';
+    nuevaFila_(v, mini); indiceVehiculo_(v, 'entrada'); marcarProcesado_('mov_' + m.id);
+    const p = parametros_();
+    if (!v.patron) {
+      if (CONFIG.ESTANCIAS.indexOf(destino) >= 0 && si_(p.aviso_ingresos)) encolar_('ingreso', v, [destino, vehiculoTxt_(v), personasTxt_(v), motivoTxt_(v), v.entrada_porton + ', ' + diaHora_(ms)], '1');
+      if (lista && lista.tipo === 'observado' && si_(p.aviso_novedades)) encolar_('novedad', v, ['ingresó una chapa que está en observación' + (lista.nota ? ' (' + txt_(lista.nota, 80) + ')' : ''), vehiculoTxt_(v), 'Destino: ' + destino + '. ' + personasTxt_(v), v.entrada_porton + ', ' + diaHora_(ms)], 'obs');
+    }
+    subirRev_(); proxPaso_(); purgarVivo_();
+    log_(u, 'entrada', m.id, (chapa || 'sin chapa') + ' → ' + destino + ' · ' + motivo + ' · ' + v.personas + ' pers.', b.appv);
+    return Object.assign(estado_(u, b, true), { mov_id: m.id });
+  });
+}
+
+/* ---------- salida ---------- */
+function salida_(u, b) {
+  exigirPortero_(u);
+  const sid = String(b.sal_id || ''); exigir_(idValido_(sid), 'salida sin identificador');
+  return conCandado_(() => {
+    if (yaProcesado_('sal_' + sid)) return Object.assign(estado_(u, b, true), { repetido: true });
+    const ahora = Date.now(); const ms = horaTel_(b); const chapa = normChapa_(b.chapa);
+    const porton = CONFIG.PORTONES.indexOf(b.porton) >= 0 ? b.porton : ''; exigir_(porton, 'Falta elegir el portón');
+    const pers = ent_(b.personas_salida, null); exigir_(pers !== null && pers >= 0 && pers <= 200, 'Falta la cantidad de personas que salen');
+    let v = b.id ? vivoPorId_(String(b.id)) : null; if (v && v.estado !== 'adentro') v = null;
+    if (!v && !b.id) v = abiertoPorChapa_(chapa);
+    const p = parametros_(); const fotoSalida = fotoDe_({ id: (v && v.id) || sid, foto_salida: b.foto_salida }, b.fotos, 'salida');
+    if (!v) {
+      if (b.id && vivoPorId_(String(b.id))) { marcarProcesado_('sal_' + sid); return Object.assign(estado_(u, b, true), { repetido: true }); }
+      exigir_(si_(b.sin_entrada), 'Ese vehículo no figura adentro');
+      exigir_(chapa || txt_(b.salida_obs, 300), 'Falta la chapa o una nota de quién sale');
+      const lista = chapaLista_(chapa);
+      const n = { id: sid, estado: 'salio', patron: lista && lista.tipo === 'patron' ? 'si' : '', fecha: dia_(ms), entrada_en: '', chapa: chapa, conductor_nombre: txt_(b.conductor_nombre, 120), conductor_ci: '', destino: '', motivo: '', tipo: CONFIG.TIPOS.indexOf(b.tipo) >= 0 ? b.tipo : 'otro', entrada_porton: '', salida_porton: porton, alertas: 'salida_sin_entrada', sin_chapa: chapa ? '' : 'si', entrada_ms: '', salida_en: iso_(ms), salida_ms: String(ms), salida_por: u.nombre, salida_por_id: u.id, personas_salida: String(pers), salida_obs: txt_(b.salida_obs, 300), revisado: lista_(b.revisado).join(','), foto_salida: fotoSalida, app_version: txt_(b.appv, 12) };
+      nuevaFila_(n, ''); marcarProcesado_('sal_' + sid);
+      if (!n.patron && si_(p.aviso_novedades)) encolar_('novedad', n, ['salió un vehículo que no tenía entrada registrada', vehiculoTxt_(n), 'Salieron ' + pers + ' persona(s). ' + (n.salida_obs || 'Sin observaciones'), porton + ', ' + diaHora_(ms)], 'sinent');
+      subirRev_(); purgarVivo_(); log_(u, 'salida_sin_entrada', sid, (chapa || 'sin chapa') + ' · ' + pers + ' pers.', b.appv);
+      return Object.assign(estado_(u, b, true), { mov_id: sid, sin_entrada: true });
+    }
+    const min = Math.max(0, Math.round((ms - Number(v.entrada_ms)) / 60000));
+    v.estado = 'salio'; v.salida_en = iso_(ms); v.salida_ms = String(ms); v.salida_porton = porton; v.salida_por = u.nombre; v.salida_por_id = u.id;
+    v.personas_salida = String(pers); v.salida_obs = txt_(b.salida_obs, 300); v.revisado = lista_(b.revisado).join(','); v.foto_salida = fotoSalida; v.minutos = String(min); v.mini = '';
+    const esPatron = si_(v.patron); const noCoinciden = !esPatron && String(pers) !== String(v.personas);
+    if (noCoinciden) agregarAlerta_(v, 'personas_no_coinciden');
+    const demora = !esPatron && v.destino === CONFIG.PASO && min > limitePaso_(); if (demora) agregarAlerta_(v, 'paso_demora');
+    guardarMov_(v); marcarProcesado_('sal_' + sid);
+    const aQuien = v.destino === CONFIG.PASO ? 'iba de paso' : 'iba a ' + v.destino;
+    if (!esPatron && noCoinciden && si_(p.aviso_novedades)) encolar_('novedad', v, ['en la salida no coincide la cantidad de personas (entraron ' + v.personas + ', salen ' + pers + ')', vehiculoTxt_(v), 'El vehículo ' + aQuien + ' y estuvo ' + duracionTxt_(min) + ' adentro. ' + (v.salida_obs || 'Sin observaciones'), porton + ', ' + diaHora_(ms)], 'pers');
+    else if (!esPatron && CONFIG.ESTANCIAS.indexOf(v.destino) >= 0 && si_(p.aviso_salidas)) encolar_('novedad', v, ['salió el vehículo que había ingresado a ' + v.destino, vehiculoTxt_(v), 'Estuvo ' + duracionTxt_(min) + ' adentro. Salieron ' + pers + ' persona(s)', porton + ', ' + diaHora_(ms)], 'sal');
+    subirRev_(); proxPaso_(); purgarVivo_();
+    log_(u, 'salida', v.id, (v.chapa || 'sin chapa') + ' · ' + duracionTxt_(min) + ' · entraron ' + v.personas + ', salen ' + pers, b.appv);
+    return Object.assign(estado_(u, b, true), { mov_id: v.id, minutos: min });
+  });
+}
+
+/* ---------- patrón: pasa sin verificación ---------- */
+function pasoPatron_(u, b) {
+  exigirPortero_(u);
+  const pid = String(b.pid || ''); exigir_(idValido_(pid), 'paso sin identificador');
+  return conCandado_(() => {
+    if (yaProcesado_('pat_' + pid)) { const c = cache_(); let prev = {}; try { prev = JSON.parse(c.get('pat_r_' + pid) || '{}'); } catch (e) {} return Object.assign(estado_(u, b, true), prev, { repetido: true }); }
+    const chapa = normChapa_(b.chapa); const lista = chapaLista_(chapa); exigir_(lista && lista.tipo === 'patron', 'Esa chapa no está en la lista de patrones');
+    const porton = CONFIG.PORTONES.indexOf(b.porton) >= 0 ? b.porton : ''; exigir_(porton, 'Falta elegir el portón');
+    const ms = horaTel_(b); let v = abiertoPorChapa_(chapa); let sentido, id;
+    if (v) { sentido = 'salida'; id = v.id; v.estado = 'salio'; v.salida_en = iso_(ms); v.salida_ms = String(ms); v.salida_porton = porton; v.salida_por = u.nombre; v.salida_por_id = u.id; v.minutos = String(Math.max(0, Math.round((ms - Number(v.entrada_ms)) / 60000))); v.mini = ''; guardarMov_(v); }
+    else { sentido = 'entrada'; id = pid; v = { id: pid, estado: 'adentro', patron: 'si', fecha: dia_(ms), entrada_en: iso_(ms), chapa: chapa, conductor_nombre: txt_(lista.titular, 120), destino: '', motivo: 'Patrón', tipo: 'camioneta', entrada_porton: porton, salida_porton: '', alertas: '', entrada_ms: String(ms), entrada_por: u.nombre, entrada_por_id: u.id, entrada_recibida_en: iso_(Date.now()), app_version: txt_(b.appv, 12) }; nuevaFila_(v, ''); }
+    const t = leer_('vehiculos'); const ix = t.filas.filter(x => x.chapa === chapa)[0]; if (ix) { ix.ultimo_sentido = sentido; escribir_('vehiculos', ix); } else indiceVehiculo_(v, sentido);
+    const r = { mov_id: id, sentido: sentido, titular: lista.titular || '' };
+    marcarProcesado_('pat_' + pid); const c = cache_(); if (c) try { c.put('pat_r_' + pid, JSON.stringify(r), 21600); } catch (e) {}
+    subirRev_(); purgarVivo_(); log_(u, 'patron_' + sentido, id, chapa + ' · ' + porton, b.appv);
+    return Object.assign(estado_(u, b, true), r);
+  });
+}
+function patronCorregir_(u, b) {
+  // El sistema supuso el sentido (entrada/salida) por el último paso; si faltó registrar uno, el portero lo corrige.
+  exigirPortero_(u);
+  const sentido = b.sentido === 'entrada' ? 'entrada' : 'salida';
+  return conCandado_(() => {
+    const v = vivoPorId_(String(b.id || '')); exigir_(v && si_(v.patron), 'Ese paso ya no se puede corregir');
+    const porton = CONFIG.PORTONES.indexOf(b.porton) >= 0 ? b.porton : (v.salida_porton || v.entrada_porton);
+    if (sentido === 'entrada' && v.estado === 'salio') {
+      // Se había tomado como salida: la visita anterior queda "sin salida registrada" y se abre una entrada nueva a esa hora.
+      const ms = Number(v.salida_ms) || Date.now();
+      v.salida_obs = 'Sin salida registrada (corregido por el portero)'; agregarAlerta_(v, 'sin_salida'); guardarMov_(v);
+      const n = { id: nuevoId_('p'), estado: 'adentro', patron: 'si', fecha: dia_(ms), entrada_en: iso_(ms), chapa: v.chapa, conductor_nombre: v.conductor_nombre, destino: '', motivo: 'Patrón', tipo: v.tipo || 'camioneta', entrada_porton: porton, salida_porton: '', alertas: '', entrada_ms: String(ms), entrada_por: u.nombre, entrada_por_id: u.id, entrada_recibida_en: iso_(Date.now()) };
+      nuevaFila_(n, ''); subirRev_(); log_(u, 'patron_corregir', n.id, v.chapa + ' → entrada', b.appv);
+      return Object.assign(estado_(u, b, true), { mov_id: n.id, sentido: 'entrada' });
+    }
+    if (sentido === 'salida' && v.estado === 'adentro') {
+      // Se había tomado como entrada: en realidad salía y faltó registrar cuándo entró.
+      v.estado = 'salio'; v.salida_en = v.entrada_en; v.salida_ms = v.entrada_ms; v.salida_porton = porton; v.salida_por = u.nombre; v.salida_por_id = u.id; v.entrada_en = ''; v.entrada_ms = ''; v.entrada_porton = ''; v.salida_obs = 'Sin entrada registrada (corregido por el portero)'; agregarAlerta_(v, 'salida_sin_entrada'); guardarMov_(v);
+      subirRev_(); log_(u, 'patron_corregir', v.id, v.chapa + ' → salida', b.appv);
+      return Object.assign(estado_(u, b, true), { mov_id: v.id, sentido: 'salida' });
+    }
+    return Object.assign(estado_(u, b, true), { mov_id: v.id, sentido: sentido });
+  });
+}
+
+/* ---------- consultas ---------- */
+function movPub_(f) { const o = {}; COLS_MOV.forEach(k => o[k] = f[k] === undefined ? '' : f[k]); o.entrada_ms = Number(f.entrada_ms) || 0; o.salida_ms = Number(f.salida_ms) || 0; return o; }
+function leerFilas_(hoja, filas) {
+  // Lee filas completas juntando las que están seguidas (menos llamadas a la planilla).
+  const h = hoja_(hoja), cab = cab_(hoja), out = []; const orden = filas.slice().sort((a, b) => a - b); let i = 0;
+  while (i < orden.length) { let j = i; while (j + 1 < orden.length && orden[j + 1] === orden[j] + 1) j++; const v = h.getRange(orden[i], 1, j - i + 1, cab.length).getValues(); v.forEach(r => { const o = {}; cab.forEach((k, c) => o[k] = valor_(r[c])); out.push(o); }); i = j + 1; }
+  return out;
+}
+function historial_(u, b) {
+  const hoyD = dia_(Date.now()); const hasta = /^\d{4}-\d{2}-\d{2}$/.test(String(b.hasta)) ? b.hasta : hoyD; const desde = /^\d{4}-\d{2}-\d{2}$/.test(String(b.desde)) ? b.desde : '';
+  const q = txt_(b.q, 60).toUpperCase(); const qc = normChapa_(q); const limite = Math.max(1, Math.min(500, ent_(b.limite, 200))); const saltar = Math.max(0, ent_(b.saltar, 0));
+  const f = { destino: txt_(b.destino, 40), motivo: txt_(b.motivo, 60), tipo: txt_(b.tipo, 20), porton: txt_(b.porton, 20), estado: txt_(b.estado, 20), alerta: txt_(b.alerta, 30), patron: txt_(b.patron, 5), chapa: normChapa_(b.chapa) };
+  const hallados = []; let total = 0;
+  const hs = hojasMov_().filter(n => { const y = n.slice(-4); return y <= hasta.slice(0, 4) && (!desde || y >= desde.slice(0, 4)); });
+  for (let i = 0; i < hs.length; i++) {
+    const h = hoja_(hs[i]), cab = cab_(hs[i]), n = h.getLastRow(); if (n < 2) continue;
+    const ix = {}; cab.forEach((k, j) => ix[k] = j); const ancho = Math.min(cab.length, Math.max(LIVIANAS, ix.alertas + 1));
+    const v = h.getRange(2, 1, n - 1, ancho).getValues();
+    for (let j = v.length - 1; j >= 0; j--) {
+      const r = v[j]; const g = k => valor_(r[ix[k]]); const fecha = g('fecha').slice(0, 10);
+      if (fecha > hasta || (desde && fecha < desde)) continue;
+      if (g('estado') === 'anulado' && !esAdmin_(u)) continue;
+      if (f.estado && g('estado') !== f.estado) continue;
+      if (f.destino && g('destino') !== f.destino) continue;
+      if (f.motivo && g('motivo') !== f.motivo) continue;
+      if (f.tipo && g('tipo') !== f.tipo) continue;
+      if (f.porton && g('entrada_porton') !== f.porton && g('salida_porton') !== f.porton) continue;
+      if (f.patron === 'si' ? !si_(g('patron')) : f.patron === 'no' && si_(g('patron'))) continue;
+      if (f.alerta && lista_(g('alertas')).indexOf(f.alerta) < 0 && !(f.alerta === 'cualquiera' && g('alertas'))) continue;
+      if (f.chapa && g('chapa') !== f.chapa) continue;
+      if (q && !((qc && g('chapa').indexOf(qc) >= 0) || g('conductor_nombre').toUpperCase().indexOf(q) >= 0 || (qc && g('conductor_ci').indexOf(qc) >= 0))) continue;
+      total++; if (total > saltar && hallados.length < limite) hallados.push({ hoja: hs[i], fila: j + 2 });
+    }
+  }
+  const porHoja = {}; hallados.forEach(x => (porHoja[x.hoja] = porHoja[x.hoja] || []).push(x.fila));
+  let filas = []; Object.keys(porHoja).forEach(hn => { filas = filas.concat(leerFilas_(hn, porHoja[hn]).map(movPub_)); });
+  filas.sort((a, b2) => (b2.entrada_ms || b2.salida_ms) - (a.entrada_ms || a.salida_ms));
+  return { ok: true, filas: filas, total: total, mas: total > saltar + hallados.length, hora: Date.now() };
+}
+function movUno_(u, b) {
+  const id = String(b.id || ''); exigir_(idValido_(id), 'registro desconocido');
+  const v = vivoPorId_(id); if (v) return { ok: true, mov: vivoPub_(v), hora: Date.now() };
+  const r = buscarMov_(id); exigir_(r && r.fila, 'registro desconocido');
+  return { ok: true, mov: movPub_(r.fila), hora: Date.now() };
+}
+function vehiculo_(u, b) {
+  const chapa = normChapa_(b.chapa); exigir_(chapa.length >= 3, 'chapa demasiado corta');
+  const ix = leer_('vehiculos').filas.filter(x => x.chapa === chapa)[0] || null; const lista = chapaLista_(chapa); const abierto = abiertoPorChapa_(chapa);
+  const r = historial_(u, { chapa: chapa, limite: 15 });
+  return { ok: true, chapa: chapa, indice: ix ? { visitas: ent_(ix.visitas, 0), primera_vez: ix.primera_vez, ultima_entrada: ix.ultima_entrada, ultimo_destino: ix.ultimo_destino, ultimo_motivo: ix.ultimo_motivo, ultimo_tipo: ix.ultimo_tipo, ultimo_conductor: ix.ultimo_conductor, ultima_ci: ix.ultima_ci, ultima_descripcion: ix.ultima_descripcion } : null,
+    lista: lista && u.rol !== 'visor' ? { tipo: lista.tipo, titular: lista.titular, nota: lista.nota } : null, abierto: abierto ? vivoPub_(abierto) : null, visitas: r.filas, total: r.total, hora: Date.now() };
+}
+
+/* ---------- administración ---------- */
+function anular_(u, b) {
+  exigirAdmin_(u); const motivo = txt_(b.motivo, 200); exigir_(motivo, 'Escriba el motivo de la anulación');
+  return conCandado_(() => {
+    const id = String(b.id || ''); const v = vivoPorId_(id);
+    if (v) { v.estado = 'anulado'; v.anulado_por = u.nombre; v.anulado_motivo = motivo; v.mini = ''; guardarMov_(v); borrar_('vivo', [v._fila]); }
+    else { const r = buscarMov_(id); exigir_(r && r.fila, 'registro desconocido'); r.fila.estado = 'anulado'; r.fila.anulado_por = u.nombre; r.fila.anulado_motivo = motivo; r.fila.actualizado_en = iso_(Date.now()); escribir_(r.hoja, r.fila); }
+    subirRev_(); proxPaso_(); log_(u, 'anular', id, motivo, b.appv);
+    return estado_(u, b, true);
+  });
+}
+function cerrar_(u, b) {
+  exigirAdmin_(u); const motivo = txt_(b.motivo, 200); exigir_(motivo, 'Escriba por qué se cierra sin salida');
+  return conCandado_(() => {
+    const v = vivoPorId_(String(b.id || '')); exigir_(v && v.estado === 'adentro', 'Ese registro ya no figura adentro');
+    const ms = Date.now(); v.estado = 'salio'; v.salida_en = iso_(ms); v.salida_ms = String(ms); v.salida_por = u.nombre; v.salida_por_id = u.id; v.salida_obs = 'Cerrado por administración: ' + motivo; v.minutos = String(Math.round((ms - Number(v.entrada_ms)) / 60000)); v.mini = ''; agregarAlerta_(v, 'cerrado_admin'); guardarMov_(v);
+    subirRev_(); proxPaso_(); log_(u, 'cerrar', v.id, motivo, b.appv);
+    return estado_(u, b, true);
+  });
+}
+function usuariosLista_(u) {
+  exigirAdmin_(u);
+  return { ok: true, usuarios: leer_('usuarios').filas.map(f => ({ id: f.id, nombre: f.nombre, rol: f.rol, telefono: f.telefono, idioma: f.idioma || 'es', estancias: lista_(f.estancias), avisos: f.avisos || 'si', porton: f.porton, token_pista: f.token_pista, activo: si_(f.activo), nota: f.nota, creado_en: f.creado_en, ultimo_acceso: f.ultimo_acceso })) };
+}
+function usuarioGuardar_(u, b) {
+  exigirAdmin_(u); const d = b.usuario || {};
+  return conCandado_(() => {
+    const t = leer_('usuarios'); let f = d.id ? t.filas.filter(x => x.id === String(d.id))[0] : null; exigir_(!d.id || f, 'usuario desconocido');
+    const nombre = txt_(d.nombre, 80); exigir_(nombre, 'Falta el nombre');
+    const rol = ['admin', 'portero', 'visor'].indexOf(d.rol) >= 0 ? d.rol : ''; exigir_(rol, 'Falta el papel');
+    const activo = d.activo === undefined ? true : !!d.activo && d.activo !== 'no';
+    exigir_(!t.filas.some(x => x !== f && x.nombre.toLowerCase() === nombre.toLowerCase() && si_(x.activo)), 'Ya hay un usuario activo con ese nombre');
+    if (f && f.rol === 'admin' && si_(f.activo) && (rol !== 'admin' || !activo)) exigir_(t.filas.some(x => x !== f && x.rol === 'admin' && si_(x.activo)), 'Tiene que quedar al menos un administrador activo');
+    const tel = telefono_(d.telefono); exigir_(!String(d.telefono || '').trim() || tel.length >= 10, 'El teléfono no parece válido (con código de país: 595…)');
+    const est = lista_(d.estancias).filter(e => e === '*' || CONFIG.ESTANCIAS.indexOf(e) >= 0);
+    const datos = { nombre: nombre, rol: rol, telefono: tel, idioma: d.idioma === 'pt_BR' ? 'pt_BR' : 'es', estancias: est.join(','), avisos: d.avisos === 'no' || d.avisos === false ? 'no' : 'si', porton: CONFIG.PORTONES.indexOf(d.porton) >= 0 ? d.porton : '', activo: activo ? 'si' : 'no', nota: txt_(d.nota, 200) };
+    let token = '';
+    if (!f) { token = tokenNuevo_(); f = Object.assign({ id: nuevoId_('u'), token_hash: hashToken_(token), token_pista: token.slice(-4), creado_en: iso_(Date.now()), creado_por: u.nombre, ultimo_acceso: '' }, datos); agregar_('usuarios', f); log_(u, 'usuario_nuevo', f.id, nombre + ' · ' + rol, b.appv); }
+    else { Object.assign(f, datos); if (b.nuevo_token) { token = tokenNuevo_(); f.token_hash = hashToken_(token); f.token_pista = token.slice(-4); } escribir_('usuarios', f); log_(u, b.nuevo_token ? 'usuario_token' : 'usuario_editar', f.id, nombre + ' · ' + rol + (activo ? '' : ' · baja'), b.appv); }
+    olvidarUsuarios_();
+    const r = usuariosLista_(u); r.id = f.id; if (token) { r.token = token; r.enlace = (prop_('APP_URL') || CONFIG.APP_URL) + '#t=' + token; }
+    return r;
+  });
+}
+function chapaGuardar_(u, b) {
+  exigirAdmin_(u); const chapa = normChapa_(b.chapa); exigir_(chapa.length >= 5, 'La chapa no parece válida');
+  const tipo = b.tipo === 'observado' ? 'observado' : 'patron';
+  return conCandado_(() => {
+    const t = leer_('chapas'); const f = t.filas.filter(x => x.chapa === chapa)[0];
+    const datos = { chapa: chapa, tipo: tipo, titular: txt_(b.titular, 80), nota: txt_(b.nota, 200), activo: 'si', agregado_por: u.nombre, agregado_en: iso_(Date.now()) };
+    if (f) { Object.assign(f, datos); escribir_('chapas', f); } else agregar_('chapas', datos);
+    subirRev_(); log_(u, 'chapa_guardar', chapa, tipo + (datos.titular ? ' · ' + datos.titular : ''), b.appv);
+    return estado_(u, b, true);
+  });
+}
+function chapaBorrar_(u, b) {
+  exigirAdmin_(u); const chapa = normChapa_(b.chapa);
+  return conCandado_(() => {
+    const f = leer_('chapas').filas.filter(x => x.chapa === chapa)[0]; exigir_(f, 'chapa desconocida');
+    borrar_('chapas', [f._fila]); subirRev_(); log_(u, 'chapa_borrar', chapa, f.tipo, b.appv);
+    return estado_(u, b, true);
+  });
+}
+function paramGuardar_(u, b) {
+  exigirAdmin_(u); const clave = String(b.clave || ''); const def = PARAMETROS_INICIALES.filter(p => p[0] === clave)[0]; exigir_(def, 'parámetro desconocido');
+  let valor = txt_(b.valor, 40);
+  if (/^aviso_/.test(clave)) valor = si_(valor) ? 'si' : 'no'; else { const n = ent_(valor, null); exigir_(n !== null && n >= 0 && n <= 100000, 'El valor tiene que ser un número'); exigir_(clave !== 'limite_paso_min' || n >= 1, 'El límite tiene que ser de al menos 1 minuto'); valor = String(n); }
+  return conCandado_(() => {
+    const f = leer_('parametros').filas.filter(x => x.clave === clave)[0];
+    if (f) { f.valor = valor; escribir_('parametros', f); } else agregar_('parametros', { clave: clave, valor: valor, descripcion: def[2] });
+    delete TABLAS_.parametros; subirRev_(); proxPaso_(); log_(u, 'param_guardar', clave, valor, b.appv);
+    return estado_(u, b, true);
+  });
+}
+
+/* ---------- WhatsApp ---------- */
+function vehiculoTxt_(v) { return (TIPO_TXT[v.tipo] || 'Vehículo') + (v.chapa ? ' ' + fmtChapa_(v.chapa) : ' sin chapa') + (v.descripcion ? ' (' + v.descripcion + ')' : ''); }
+function personasTxt_(v) { const o = ent_(v.otras_personas, 0); return (v.conductor_nombre || 'sin nombre registrado') + (o > 0 ? ' + ' + o + (o === 1 ? ' persona' : ' personas') : ', sin acompañantes'); }
+function motivoTxt_(v) { return v.motivo + (v.motivo_detalle ? ' (' + v.motivo_detalle + ')' : '') + ' · ' + (v.carga === 'si' ? 'con carga' + (v.carga_detalle ? ': ' + v.carga_detalle : '') : 'sin carga'); }
+function varWA_(s) { return String(s === undefined || s === null || s === '' ? '-' : s).replace(/[\r\n\t]+/g, ' ').replace(/ {4,}/g, '   ').slice(0, 300); }
+function destinatarios_(evento, v) {
+  const us = usuarios_().filter(x => si_(x.activo) && x.telefono && String(x.avisos || '').toLowerCase() !== 'no');
+  const deEstancia = e => us.filter(x => { const l = lista_(x.estancias); return l.indexOf('*') >= 0 || l.indexOf(e) >= 0; });
+  if (evento === 'ingreso') return deEstancia(v.destino);
+  if (evento === 'alerta_paso') return us;
+  return CONFIG.ESTANCIAS.indexOf(v.destino) >= 0 ? deEstancia(v.destino) : us;
+}
+function encolar_(evento, v, vars, clave) {
+  const prueba = telefono_(prop_('WHATSAPP_PRUEBA')); let dest = destinatarios_(evento, v);
+  if (prueba) dest = dest.length ? [{ nombre: 'PRUEBA (' + dest.map(x => x.nombre).join(', ') + ')', telefono: prueba, idioma: 'es' }] : [];
+  if (!dest.length) return 0;
+  const ya = {}; leerCola_(400).forEach(r => { if (r.mov_id === v.id && r.evento === evento && r.clave === String(clave)) ya[r.numero] = 1; });
+  const ahora = iso_(Date.now()); let n = 0; const vistos = {};
+  dest.forEach(d => { if (ya[d.telefono] || vistos[d.telefono]) return; vistos[d.telefono] = 1; agregar_('whatsapp', { fecha: ahora, mov_id: v.id, evento: evento, clave: String(clave), para: d.nombre, numero: d.telefono, idioma: d.idioma === 'pt_BR' ? 'pt_BR' : 'es', modelo: MODELOS[evento], vars: JSON.stringify(vars.map(varWA_)), estado: 'pendiente', intentos: '0' }); n++; });
+  if (n) setProp_('WA_PEND', '1');
+  return n;
+}
+function leerCola_(n) {
+  const h = hoja_('whatsapp'), cab = cab_('whatsapp'), ult = h.getLastRow(); if (ult < 2) return [];
+  const desde = Math.max(2, ult - n + 1); return h.getRange(desde, 1, ult - desde + 1, cab.length).getValues().map((r, i) => { const o = { _fila: desde + i }; cab.forEach((k, j) => o[k] = valor_(r[j])); return o; });
+}
+function enviarWhatsApp_(numero, modelo, idioma, vars, boton) {
+  const tok = prop_('WHATSAPP_TOKEN'), tel = prop_('WHATSAPP_PHONE_ID'); if (!tok || !tel) return { estado: 'error', error: 'falta ' + (tok ? 'WHATSAPP_PHONE_ID' : 'WHATSAPP_TOKEN') };
+  const comps = [{ type: 'body', parameters: vars.map(t => ({ type: 'text', text: varWA_(t) })) }];
+  if (boton) comps.push({ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: String(boton) }] });
+  const cuerpo = { messaging_product: 'whatsapp', to: numero, type: 'template', template: { name: modelo, language: { code: idioma }, components: comps } };
+  let res; try { res = UrlFetchApp.fetch('https://graph.facebook.com/' + CONFIG.WA.api + '/' + tel + '/messages', { method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + tok }, payload: JSON.stringify(cuerpo), muteHttpExceptions: true }); }
+  catch (e) { return { estado: 'error', error: 'sin conexión con la Meta', pasajero: true }; }
+  const code = res.getResponseCode(); let j = {}; try { j = JSON.parse(res.getContentText()); } catch (e) {}
+  if (code >= 200 && code < 300 && j.messages && j.messages[0]) return { estado: 'enviado', wamid: j.messages[0].id };
+  const er = j.error || {}; const pasajero = code >= 500 || code === 429 || [1, 2, 4, 80007, 130429, 131000, 131016, 133004].indexOf(Number(er.code)) >= 0;
+  return { estado: 'error', error: (code + ' ' + (er.code || '') + ' ' + (er.message || '')).trim().slice(0, 250), pasajero: pasajero };
+}
+function procesarColaWhatsApp_() {
+  const c = cache_(); if (c && c.get('wa_proc')) return 0; if (c) c.put('wa_proc', '1', 120);
+  try {
+    const activo = prop_('WHATSAPP_ACTIVO').toLowerCase() === 'si'; const h = hoja_('whatsapp'), cab = cab_('whatsapp');
+    const pend = leerCola_(600).filter(r => r.estado === 'pendiente'); let hechos = 0, quedan = 0;
+    for (let i = 0; i < pend.length; i++) {
+      const r = pend[i]; if (hechos >= 25) { quedan++; continue; }
+      let vars = []; try { vars = JSON.parse(r.vars); } catch (e) {}
+      let res; if (!activo) res = { estado: 'simulado' }; else { res = enviarWhatsApp_(r.numero, r.modelo, r.idioma, vars, r.mov_id); Utilities.sleep(350); }
+      const n = ent_(r.intentos, 0) + 1; r.intentos = String(n);
+      const viejo = Date.now() - new Date(r.fecha).getTime() > 48 * 3600000;
+      if (res.estado === 'error' && res.pasajero && n < 30 && !viejo) { r.error = res.error; quedan++; }
+      else { r.estado = res.estado; r.wamid = res.wamid || ''; r.error = res.error || ''; r.enviado_en = iso_(Date.now()); }
+      h.getRange(r._fila, 1, 1, cab.length).setNumberFormat('@').setValues([cab.map(k => celda_(r[k]))]); hechos++;
+    }
+    setProp_('WA_PEND', quedan ? '1' : ''); return hechos;
+  } finally { if (c) try { c.remove('wa_proc'); } catch (e) {} }
+}
+function revisarPaso_() {
+  const lim = limitePaso_(); const ahora = Date.now(); const p = parametros_(); let n = 0;
+  leer_('vivo').filas.forEach(v => {
+    if (v.estado !== 'adentro' || v.destino !== CONFIG.PASO || si_(v.patron) || v.alerta_paso_en) return;
+    const min = (ahora - Number(v.entrada_ms)) / 60000; if (min < lim) return;
+    v.alerta_paso_en = iso_(ahora); agregarAlerta_(v, 'paso_demora'); guardarMov_(v); n++;
+    if (si_(p.aviso_paso)) encolar_('alerta_paso', v, [duracionTxt_(min), String(lim), vehiculoTxt_(v), personasTxt_(v), v.entrada_porton + ', ' + diaHora_(Number(v.entrada_ms))], 'paso');
+  });
+  if (n) subirRev_(); proxPaso_(); return n;
+}
+/** Disparador de cada minuto: alerta de "de paso" con demora y cola de WhatsApp. No abre la planilla si no hay nada que hacer. */
+function tic() {
+  const prox = Number(prop_('PROX_PASO')) || 0; const pend = prop_('WA_PEND') === '1'; const toca = prox && Date.now() >= prox;
+  if (!toca && !pend) return;
+  if (toca) { const lock = LockService.getScriptLock(); if (lock.tryLock(20000)) { try { revisarPaso_(); flushLog_(); SpreadsheetApp.flush(); } finally { lock.releaseLock(); } } }
+  if (prop_('WA_PEND') === '1') procesarColaWhatsApp_();
+}
+/** Disparador diario: limpia la base viva y, si se configuró, borra las fotos de cédulas viejas. */
+function mantenimientoDiario() {
+  conCandado_(() => { purgarVivo_(); proxPaso_(); });
+  const dias = ent_(parametros_().retencion_ci_dias, 0); if (!(dias > 0)) return;
+  const corte = Utilities.formatDate(new Date(Date.now() - dias * 86400000), CONFIG.ZONA, 'yyyy-MM-dd'); const raiz = subcarpeta_(carpeta_(), 'fotos'); const meses = raiz.getFolders(); let n = 0;
+  while (meses.hasNext()) { const mes = meses.next(); if (mes.getName() > corte.slice(0, 7)) continue; const ds = mes.getFolders();
+    while (ds.hasNext()) { const d = ds.next(); if (mes.getName() + '-' + d.getName() >= corte) continue; const fs = d.getFiles(); while (fs.hasNext()) { const f = fs.next(); if (/_ci\.jpg$/.test(f.getName())) { f.setTrashed(true); n++; } } } }
+  if (n) console.log('fotos de cédulas borradas: ' + n);
+}
+function whatsappEstado_(u, b) {
+  exigirAdmin_(u);
+  const r = { ok: true, activo: prop_('WHATSAPP_ACTIVO').toLowerCase() === 'si', token: !!(prop_('WHATSAPP_TOKEN') && prop_('WHATSAPP_PHONE_ID')), prueba: !!prop_('WHATSAPP_PRUEBA'), ia: !!prop_('ANTHROPIC_API_KEY'), version: VERSION,
+    ultimos: leerCola_(40).reverse().map(x => ({ fecha: x.fecha, evento: x.evento, para: x.para, estado: x.estado, error: x.error })) };
+  if (b.modelos && r.token) { try { r.modelos = modelosMeta_().map(m => ({ nombre: m.name, idioma: m.language, estado: m.status, motivo: m.rejected_reason && m.rejected_reason !== 'NONE' ? m.rejected_reason : '' })); } catch (e) { r.modelos_error = String(e.message || e); } }
+  return r;
+}
+function whatsappPrueba_(u, b) {
+  exigirAdmin_(u); const yo = leer_('usuarios').filas.filter(x => x.id === u.id)[0]; exigir_(yo && yo.telefono, 'Cargue primero su teléfono en Usuarios');
+  const res = enviarWhatsApp_(yo.telefono, MODELOS.novedad, yo.idioma === 'pt_BR' ? 'pt_BR' : 'es', ['PRUEBA DEL SISTEMA, puede ignorar', 'ninguno', 'Mensaje de prueba pedido por ' + u.nombre, diaHora_(Date.now())], 'prueba');
+  agregar_('whatsapp', { fecha: iso_(Date.now()), mov_id: 'prueba', evento: 'prueba', clave: String(Date.now()), para: yo.nombre, numero: yo.telefono, idioma: yo.idioma, modelo: MODELOS.novedad, vars: '[]', estado: res.estado, intentos: '1', wamid: res.wamid || '', error: res.error || '', enviado_en: iso_(Date.now()) });
+  log_(u, 'whatsapp_prueba', '', res.estado + (res.error ? ' · ' + res.error : ''), b.appv);
+  return { ok: res.estado === 'enviado', error: res.error || '', estado: res.estado };
+}
+
+/* ---------- modelos de la Meta (se ejecutan desde el editor) ---------- */
+function definicionesModelos_() {
+  const url = (prop_('APP_URL') || CONFIG.APP_URL) + '?r={{1}}'; const ej = url.replace('{{1}}', 'p1a2b3c4d5e6f7');
+  const boton = { es: 'Ver el registro', pt_BR: 'Ver o registro' };
+  const T = {
+    porteria_ingreso: {
+      es: ['Aviso de la portería: ingresó un vehículo con destino a {{1}}. Vehículo: {{2}}. Conductor y acompañantes: {{3}}. Motivo y carga: {{4}}. Portón y hora: {{5}}. Mensaje automático de la portería.', ['Ypoti', 'Camioneta AAAA 123 (Toyota Hilux blanca)', 'Juan Pérez + 2 personas', 'Proveedor (entrega de sal mineral) · con carga: 40 bolsas', 'Arroyito, 26/11 18:25']],
+      pt_BR: ['Aviso da portaria: entrou um veículo com destino a {{1}}. Veículo: {{2}}. Motorista e acompanhantes: {{3}}. Motivo e carga: {{4}}. Portão e horário: {{5}}. Mensagem automática da portaria.', ['Ypoti', 'Camioneta AAAA 123 (Toyota Hilux blanca)', 'Juan Pérez + 2 personas', 'Proveedor (entrega de sal mineral) · con carga: 40 bolsas', 'Arroyito, 26/11 18:25']]
+    },
+    porteria_alerta_paso: {
+      es: ['Alerta de la portería: un vehículo que entró solo de paso lleva {{1}} sin salir y el límite es de {{2}} minutos. Vehículo: {{3}}. Conductor y acompañantes: {{4}}. Portón y hora de entrada: {{5}}. Conviene verificar. Mensaje automático de la portería.', ['47 min', '40', 'Auto ABC 123 (Toyota Corolla gris)', 'Juan Pérez, sin acompañantes', 'Azotey, 26/11 17:38']],
+      pt_BR: ['Alerta da portaria: um veículo que entrou só de passagem está há {{1}} sem sair e o limite é de {{2}} minutos. Veículo: {{3}}. Motorista e acompanhantes: {{4}}. Portão e horário de entrada: {{5}}. Convém verificar. Mensagem automática da portaria.', ['47 min', '40', 'Auto ABC 123 (Toyota Corolla gris)', 'Juan Pérez, sin acompañantes', 'Azotey, 26/11 17:38']]
+    },
+    porteria_novedad: {
+      es: ['Novedad en la portería: {{1}}. Vehículo: {{2}}. Detalle: {{3}}. Portón y hora: {{4}}. Mensaje automático de la portería.', ['en la salida no coincide la cantidad de personas (entraron 3, salen 2)', 'Camioneta AAAA 123 (Toyota Hilux blanca)', 'El vehículo iba a Ypoti y estuvo 2 h 10 min adentro. Sin observaciones', 'Azotey, 26/11 20:35']],
+      pt_BR: ['Novidade na portaria: {{1}}. Veículo: {{2}}. Detalhe: {{3}}. Portão e horário: {{4}}. Mensagem automática da portaria.', ['en la salida no coincide la cantidad de personas (entraron 3, salen 2)', 'Camioneta AAAA 123 (Toyota Hilux blanca)', 'El vehículo iba a Ypoti y estuvo 2 h 10 min adentro. Sin observaciones', 'Azotey, 26/11 20:35']]
+    }
+  };
+  const out = [];
+  Object.keys(T).forEach(nombre => ['es', 'pt_BR'].forEach(idioma => out.push({ name: nombre, language: idioma, category: 'UTILITY', components: [{ type: 'BODY', text: T[nombre][idioma][0], example: { body_text: [T[nombre][idioma][1]] } }, { type: 'BUTTONS', buttons: [{ type: 'URL', text: boton[idioma], url: url, example: [ej] }] }] })));
+  return out;
+}
+function metaApi_(metodo, ruta, cuerpo) {
+  const tok = prop_('WHATSAPP_TOKEN'); if (!tok) throw new Error('Falta WHATSAPP_TOKEN en Propiedades del script');
+  const o = { method: metodo, headers: { Authorization: 'Bearer ' + tok }, muteHttpExceptions: true }; if (cuerpo) { o.contentType = 'application/json'; o.payload = JSON.stringify(cuerpo); }
+  const res = UrlFetchApp.fetch('https://graph.facebook.com/' + CONFIG.WA.api + '/' + ruta, o); let j = {}; try { j = JSON.parse(res.getContentText()); } catch (e) {}
+  return { code: res.getResponseCode(), j: j };
+}
+function waba_() { const w = prop_('WHATSAPP_WABA_ID'); if (!w) throw new Error('Falta WHATSAPP_WABA_ID en Propiedades del script'); return w; }
+function modelosMeta_() { const r = metaApi_('get', waba_() + '/message_templates?fields=name,language,status,category,rejected_reason,id&limit=200'); if (r.code !== 200) throw new Error('La Meta respondió ' + r.code + ': ' + ((r.j.error && r.j.error.message) || '')); return (r.j.data || []).filter(m => /^porteria_/.test(m.name)); }
+function crearModelosWhatsApp() {
+  const ya = {}; modelosMeta_().forEach(m => ya[m.name + '|' + m.language] = m.status);
+  definicionesModelos_().forEach(d => { const k = d.name + '|' + d.language; if (ya[k]) { console.log(k + ': ya existe (' + ya[k] + ')'); return; } const r = metaApi_('post', waba_() + '/message_templates', d); console.log(k + ': ' + (r.code === 200 ? 'creado, estado ' + (r.j.status || 'PENDING') : 'ERROR ' + r.code + ' ' + JSON.stringify(r.j.error || r.j))); });
+}
+function estadoModelosWhatsApp() { const ms = modelosMeta_(); if (!ms.length) console.log('Todavía no hay modelos de la portería: ejecute crearModelosWhatsApp.'); ms.forEach(m => console.log(m.name + ' [' + m.language + ']: ' + m.status + (m.rejected_reason && m.rejected_reason !== 'NONE' ? ' · motivo: ' + m.rejected_reason : '') + ' · id ' + m.id)); }
+function corregirModelosRechazadosWhatsApp() {
+  const defs = {}; definicionesModelos_().forEach(d => defs[d.name + '|' + d.language] = d);
+  modelosMeta_().filter(m => m.status === 'REJECTED').forEach(m => { const d = defs[m.name + '|' + m.language]; if (!d) return; const r = metaApi_('post', m.id, { category: d.category, components: d.components }); console.log(m.name + ' [' + m.language + ']: ' + (r.code === 200 ? 'enviado de nuevo a revisión' : 'ERROR ' + r.code + ' ' + JSON.stringify(r.j.error || r.j))); });
+}
+function destinatariosWhatsApp() {
+  CONFIG.ESTANCIAS.forEach(e => console.log('Ingreso a ' + e + ' → ' + (destinatarios_('ingreso', { destino: e }).map(x => x.nombre + ' (' + x.telefono + ')').join(', ') || 'nadie')));
+  console.log('De paso con demora → ' + (destinatarios_('alerta_paso', {}).map(x => x.nombre + ' (' + x.telefono + ')').join(', ') || 'nadie'));
+  console.log('WHATSAPP_ACTIVO = ' + (prop_('WHATSAPP_ACTIVO') || '(vacío: solo simula)') + ' · WHATSAPP_PRUEBA = ' + (prop_('WHATSAPP_PRUEBA') ? 'sí (todo va a ese número)' : 'no'));
+}
+function probarWhatsApp() {
+  const n = telefono_(prop_('WHATSAPP_PRUEBA')); if (!n) { console.log('Cargue WHATSAPP_PRUEBA (su número) en Propiedades del script.'); return; }
+  const r = enviarWhatsApp_(n, MODELOS.novedad, 'es', ['PRUEBA DEL SISTEMA, puede ignorar', 'ninguno', 'Mensaje de prueba de la portería', diaHora_(Date.now())], 'prueba'); console.log(JSON.stringify(r));
+}
+
+/* ---------- instalación (se ejecuta desde el editor) ---------- */
+function instalar() {
+  secreto_(); const ss = planilla_(); Object.keys(CAB).forEach(n => hoja_(n)); hoja_(hojaMov_(Date.now()));
+  try { const h1 = ss.getSheetByName('Hoja 1') || ss.getSheetByName('Sheet1') || ss.getSheetByName('Página1'); if (h1 && ss.getSheets().length > 1 && h1.getLastRow() === 0) ss.deleteSheet(h1); } catch (e) {}
+  const ps = leer_('parametros').filas.map(f => f.clave); PARAMETROS_INICIALES.forEach(p => { if (ps.indexOf(p[0]) < 0) agregar_('parametros', { clave: p[0], valor: p[1], descripcion: p[2] }); });
+  const chapas = leer_('chapas').filas.map(f => f.chapa);
+  lista_(prop_('CHAPAS_INICIALES')).map(normChapa_).filter(c => c.length >= 5 && chapas.indexOf(c) < 0).forEach(c => { agregar_('chapas', { chapa: c, tipo: 'patron', titular: 'Dirección', nota: 'Cargada en la instalación', activo: 'si', agregado_por: 'instalación', agregado_en: iso_(Date.now()) }); console.log('Chapa patrón cargada: ' + fmtChapa_(c)); });
+  if (!leer_('usuarios').filas.some(f => f.rol === 'admin' && si_(f.activo))) {
+    const token = tokenNuevo_(); agregar_('usuarios', { id: nuevoId_('u'), nombre: prop_('ADMIN_NOMBRE') || 'Administrador', rol: 'admin', telefono: '', idioma: 'es', estancias: '*', avisos: 'si', porton: '', token_hash: hashToken_(token), token_pista: token.slice(-4), activo: 'si', nota: 'Primer administrador', creado_en: iso_(Date.now()), creado_por: 'instalación', ultimo_acceso: '' });
+    console.log('=== TOKEN DEL ADMINISTRADOR (aparece solo esta vez; guárdelo): ' + token + ' ===');
+  }
+  olvidarUsuarios_(); subirRev_(); proxPaso_();
+  const ts = ScriptApp.getProjectTriggers().map(t => t.getHandlerFunction());
+  if (ts.indexOf('tic') < 0) ScriptApp.newTrigger('tic').timeBased().everyMinutes(1).create();
+  if (ts.indexOf('mantenimientoDiario') < 0) ScriptApp.newTrigger('mantenimientoDiario').timeBased().everyDays(1).atHour(3).create();
+  console.log('Servidor de la portería v' + VERSION + ' listo.');
+  console.log('Planilla: ' + ss.getUrl());
+  console.log('IA (lectura de chapa y cédula): ' + (prop_('ANTHROPIC_API_KEY') ? 'configurada' : 'FALTA ANTHROPIC_API_KEY (el app funciona igual, pero sin lectura automática)'));
+  console.log('WhatsApp: ' + (prop_('WHATSAPP_TOKEN') ? 'token cargado' : 'FALTA WHATSAPP_TOKEN') + (prop_('WHATSAPP_PHONE_ID') && prop_('WHATSAPP_WABA_ID') ? '' : ' · FALTAN WHATSAPP_PHONE_ID y/o WHATSAPP_WABA_ID') + ' · WHATSAPP_ACTIVO = ' + (prop_('WHATSAPP_ACTIVO') || '(vacío: solo simula)'));
+}
+/** Si se perdió el token del administrador: crea uno nuevo para el primer administrador activo y lo muestra una vez. */
+function nuevoTokenAdmin() {
+  const f = leer_('usuarios').filas.filter(x => x.rol === 'admin' && si_(x.activo))[0]; if (!f) { console.log('No hay administrador: ejecute instalar.'); return; }
+  const token = tokenNuevo_(); f.token_hash = hashToken_(token); f.token_pista = token.slice(-4); escribir_('usuarios', f); olvidarUsuarios_();
+  console.log('=== TOKEN NUEVO de ' + f.nombre + ' (aparece solo esta vez): ' + token + ' ===');
+}

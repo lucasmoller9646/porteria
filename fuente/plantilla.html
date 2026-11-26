@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Portería</title>
+<meta name="description" content="Control de entradas y salidas de los portones Arroyito y Azotey · Ypoti, Itavera y Guayevi">
+<meta name="theme-color" content="#0C1710">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<script>try{var c=JSON.parse(localStorage.getItem('por.cfg')||'{}');document.documentElement.setAttribute('data-theme',c.tema==='light'?'light':'dark');}catch(e){document.documentElement.setAttribute('data-theme','dark');}</script>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono-192.png">
+<link rel="apple-touch-icon" href="icono-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Portería">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+/*__CSS__*/
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top hidden" id="cab">
+    <div class="quien"><h1 id="cab-titulo">Portería</h1><small id="cab-quien"></small></div>
+    <div class="tools"><button type="button" class="pill porton hidden" id="cab-porton" data-a="elegir-porton"></button><span class="pill net" id="net" role="status">…</span></div>
+  </header>
+  <main id="vista"><p style="padding:40px 0;text-align:center;color:#8D9789">Cargando…</p></main>
+</div>
+<nav class="tabs hidden" id="nav" aria-label="Secciones"><div class="in"></div></nav>
+<input type="file" id="camara" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true" style="position:fixed;left:-99px;top:0;width:1px;height:1px;opacity:0">
+<noscript><p style="padding:20px">Este app necesita JavaScript.</p></noscript>
+<script>
+/*__JS__*/
+</script>
+</body>
+</html>

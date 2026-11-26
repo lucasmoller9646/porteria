@@ -1,0 +1,159 @@
+/* ================= más: cuenta y administración ================= */
+const item = (accion, tituloTxt, sub, extra) => '<div class="item" role="button" tabindex="0" data-a="' + accion + '"' + (extra || '') + '><div class="gr"><b>' + tituloTxt + '</b>' + (sub ? '<span>' + sub + '</span>' : '') + '</div><span class="fl" aria-hidden="true">›</span></div>';
+VISTAS.mas = {
+  html: () => {
+    const pend = cola.length, err = cola.filter(x => x.error).length;
+    return '<div class="stack"><div class="card stack tight"><h2>' + h(ses.usuario.nombre) + '</h2><p class="muted">' + h(ROL_TXT[rol()] || '') + (esPortero() ? ' · portón ' + h(porton() || 'sin elegir') : '') + '</p></div>' +
+      '<div class="card lista">' + (esPortero() ? item('elegir-porton', 'Cambiar de portón', 'Ahora: ' + h(porton() || 'sin elegir')) : '') +
+      item('ir-pendientes', 'Pendientes de envío', pend ? pend + ' sin enviar' + (err ? ' · ' + err + ' con error' : '') : 'Todo enviado') +
+      item('tema', 'Pantalla ' + (cfg.tema === 'light' ? 'clara' : 'oscura'), 'Tocar para cambiar') + '</div>' +
+      (esAdmin() ? '<h3>Administración</h3><div class="card lista">' + item('ir-usuarios', 'Usuarios y códigos de acceso', 'Porteros, directores y quién recibe los avisos') + item('ir-chapas', 'Chapas de patrón y en observación', D.chapas.filter(c => c.tipo === 'patron').length + ' de patrón · ' + D.chapas.filter(c => c.tipo === 'observado').length + ' en observación') + item('ir-parametros', 'Límite de paso y avisos', 'De paso: ' + D.params.limite_paso_min + ' minutos') + item('ir-whatsapp', 'WhatsApp y lectura por IA', 'Estado de los avisos y de los modelos') + '</div>' : '') +
+      '<div class="card lista">' + item('actualizar-app', 'Buscar actualización', 'Versión ' + APP_VERSION) + item('salir', 'Cerrar sesión', 'Pide de nuevo el código de acceso') + '</div></div>';
+  }
+};
+ACC.tema = () => { cfg.tema = cfg.tema === 'light' ? 'dark' : 'light'; guardarCfg(); document.documentElement.setAttribute('data-theme', cfg.tema); pintar(true); };
+ACC.salir = () => { if (cola.length && !confirm('Hay ' + cola.length + ' registro(s) sin enviar en este teléfono. Si cierra la sesión quedan guardados y se envían cuando vuelva a entrar con el mismo código. ¿Cerrar igual?')) return; ses = null; ls.del('por.ses'); D = D_VACIO(); ls.del('por.datos'); serieDatos++; raiz('ingreso', {}); };
+ACC['ir-pendientes'] = () => ir('pendientes'); ACC['ir-usuarios'] = () => ir('usuarios'); ACC['ir-chapas'] = () => ir('chapas'); ACC['ir-parametros'] = () => ir('parametros'); ACC['ir-whatsapp'] = () => ir('whatsapp');
+VISTAS.pendientes = {
+  html: () => '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Pendientes de envío</h2><p class="hint">Lo que se registró sin señal queda guardado en este teléfono y se envía solo cuando vuelve la conexión.</p>' +
+    (cola.length ? cola.map(it => { const c = it.cuerpo; const ch = it.tipo === 'entrada' ? c.mov.chapa : c.chapa; return '<div class="card stack tight' + (it.error ? ' bad' : '') + '"><div><b>' + ({ entrada: 'Entrada', salida: 'Salida', patron: 'Paso de patrón' })[it.tipo] + '</b> · ' + (ch ? '<span class="mono">' + h(fmtChapa(normChapa(ch))) + '</span>' : 'sin chapa') + ' · ' + fmtFechaHora(it.creado + (D.desfase || 0)) + '</div>' + (it.error ? '<div class="aviso">El servidor lo rechazó: ' + h(it.error) + '</div><div class="row nw"><button type="button" class="btn small" data-a="pend-reintentar" data-id="' + h(it.id) + '">Reintentar</button><button type="button" class="btn small danger" data-a="pend-descartar" data-id="' + h(it.id) + '">Descartar</button></div>' : '<span class="hint">Esperando conexión' + (it.intentos ? ' · ' + it.intentos + ' intento(s)' : '') + '</span>') + '</div>'; }).join('') : '<div class="card center muted">No hay nada pendiente.</div>') +
+    (cola.some(x => !x.error) ? '<button type="button" class="btn" data-a="pend-enviar">Enviar ahora</button>' : '') + '</div>',
+  alCambiar: () => pintar(true)
+};
+ACC['pend-enviar'] = async () => { if (!navigator.onLine) return toast('Sin señal'); esperaReintento = 8000; await enviarCola(); pintar(true); };
+ACC['pend-reintentar'] = async el => { const it = cola.filter(x => x.id === el.dataset.id)[0]; if (!it) return; delete it.error; serieDatos++; try { await idb.set('cola', it.id, it); } catch (e) {} await enviarCola(); pintar(true); };
+ACC['pend-descartar'] = async el => { if (!confirm('¿Descartar este registro? No se va a enviar.')) return; await quitarDeCola(el.dataset.id); pintarRed(); alCambiarDatos(); pintar(true); };
+
+/* ---------- usuarios ---------- */
+let US = null;
+async function cargarUsuarios() { const r = await pedir({ accion: 'usuarios_lista' }); US = r.usuarios; }
+const avisosTxt = u => !u.telefono ? 'sin teléfono: no recibe avisos' : u.avisos === 'no' ? 'avisos apagados' : (u.estancias.indexOf('*') >= 0 ? 'ingresos a todas' : u.estancias.length ? 'ingresos a ' + u.estancias.join(', ') : 'solo alertas de paso');
+VISTAS.usuarios = {
+  html: () => '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Usuarios y códigos de acceso</h2><p class="hint">Cada persona entra con su propio código. Los directores reciben por WhatsApp los ingresos a sus estancias; todos los que tienen teléfono reciben la alerta de paso con demora.</p><button type="button" class="btn primary" data-a="us-nuevo">Nuevo usuario</button>' +
+    (US ? '<div class="card lista">' + US.slice().sort((a, b) => (b.activo - a.activo) || a.nombre.localeCompare(b.nombre)).map(u => item('us-editar', h(u.nombre) + (u.activo ? '' : ' <span class="tag bad">baja</span>'), h(ROL_TXT[u.rol] || u.rol) + (u.rol === 'portero' && u.porton ? ' · ' + h(u.porton) : '') + ' · ' + h(avisosTxt(u)), ' data-id="' + h(u.id) + '"')).join('') + '</div>' : '<div class="card" id="us-carga"><span class="spin"></span> Cargando…</div>') + '</div>',
+  listo: async () => { if (US) return; try { await cargarUsuarios(); pintar(); } catch (e) { const c = $('#us-carga'); if (c) c.textContent = e.message; } }
+};
+let UE = null;
+ACC['us-nuevo'] = () => { UE = { id: '', nombre: '', rol: 'portero', telefono: '', idioma: 'es', estancias: [], avisos: 'si', porton: '', activo: true, nota: '' }; ir('usuario'); };
+ACC['us-editar'] = el => { const u = US.filter(x => x.id === el.dataset.id)[0]; if (!u) return; UE = JSON.parse(JSON.stringify(u)); ir('usuario'); };
+VISTAS.usuario = {
+  html: () => {
+    const u = UE; const todas = u.estancias.indexOf('*') >= 0;
+    return '<form class="stack" data-s="us-guardar"><button type="button" class="back" data-a="volver">← Volver</button><h2>' + (u.id ? 'Editar usuario' : 'Nuevo usuario') + '</h2>' +
+      '<label class="f"><span>Nombre</span><input type="text" data-i="ue" data-k="nombre" maxlength="80" required autocomplete="off" value="' + h(u.nombre) + '"></label>' +
+      '<div class="stack tight"><span class="lbl">Papel</span><div class="chips">' + [['portero', 'Portero'], ['visor', 'Visualizador'], ['admin', 'Administrador']].map(r => '<button type="button" class="chip' + (u.rol === r[0] ? ' on' : '') + '" aria-pressed="' + (u.rol === r[0]) + '" data-a="ue-rol" data-v="' + r[0] + '">' + r[1] + '</button>').join('') + '</div><span class="hint">' + ({ portero: 'Registra entradas y salidas en el portón.', visor: 'Ve todo (base viva, historial y fotos), no registra nada. Es el papel de los directores.', admin: 'Ve todo y además carga usuarios, chapas y parámetros. No registra entradas ni salidas.' })[u.rol] + '</span></div>' +
+      (u.rol === 'portero' ? '<label class="f"><span>Portón habitual</span><select data-i="ue" data-k="porton"><option value="">Lo elige en el teléfono</option>' + D.config.portones.map(p => '<option' + (u.porton === p ? ' selected' : '') + '>' + h(p) + '</option>').join('') + '</select></label>' : '') +
+      '<label class="f"><span>Teléfono con WhatsApp</span><input type="tel" data-i="ue" data-k="telefono" autocomplete="off" placeholder="0975 123456 o +55 67 99999 9999" value="' + h(u.telefono) + '"><span class="hint">Vacío = no recibe avisos. Antes de cargarlo, confirme que la persona acepta recibirlos.</span></label>' +
+      '<div class="stack tight"><span class="lbl">Recibe los ingresos con destino a</span><label class="check"><input type="checkbox" data-a="ue-est" data-v="*"' + (todas ? ' checked' : '') + '> Todas las estancias</label>' + (todas ? '' : D.config.estancias.map(e => '<label class="check"><input type="checkbox" data-a="ue-est" data-v="' + h(e) + '"' + (u.estancias.indexOf(e) >= 0 ? ' checked' : '') + '> ' + h(e) + '</label>').join('')) + '<span class="hint">La alerta de un vehículo de paso con demora le llega a todos los que tienen teléfono.</span></div>' +
+      '<div class="row nw"><label class="f"><span>Idioma de los avisos</span><select data-i="ue" data-k="idioma"><option value="es"' + (u.idioma === 'es' ? ' selected' : '') + '>Español</option><option value="pt_BR"' + (u.idioma === 'pt_BR' ? ' selected' : '') + '>Portugués</option></select></label><label class="f"><span>Avisos</span><select data-i="ue" data-k="avisos"><option value="si"' + (u.avisos !== 'no' ? ' selected' : '') + '>Encendidos</option><option value="no"' + (u.avisos === 'no' ? ' selected' : '') + '>Apagados</option></select></label></div>' +
+      '<label class="f"><span>Nota (opcional)</span><input type="text" data-i="ue" data-k="nota" maxlength="200" value="' + h(u.nota || '') + '"></label>' +
+      (u.id ? '<label class="check"><input type="checkbox" data-a="ue-activo"' + (u.activo ? ' checked' : '') + '> Usuario activo (sin la marca, su código deja de funcionar)</label>' : '') +
+      '<div id="ue-error" role="alert"></div><button type="submit" class="btn primary big">' + (u.id ? 'Guardar' : 'Crear y generar el código') + '</button>' +
+      (u.id ? '<button type="button" class="btn" data-a="ue-token">Generar un código nuevo</button><p class="hint">Código actual: termina en <b class="mono">' + h(u.token_pista || '····') + '</b>. Al generar uno nuevo, el anterior deja de funcionar.' + (u.ultimo_acceso ? ' Último ingreso: ' + h(String(u.ultimo_acceso).slice(0, 16).replace('T', ' ')) + '.' : ' Todavía no entró.') + '</p>' : '') + '</form>';
+  }
+};
+INP.ue = el => { UE[el.dataset.k] = el.value; };
+ACC['ue-rol'] = el => { UE.rol = el.dataset.v; pintar(true); };
+ACC['ue-est'] = el => { const v = el.dataset.v; if (v === '*') UE.estancias = el.checked ? ['*'] : []; else { UE.estancias = UE.estancias.filter(x => x !== v && x !== '*'); if (el.checked) UE.estancias.push(v); } pintar(true); };
+ACC['ue-activo'] = el => { UE.activo = el.checked; };
+async function guardarUsuario(nuevoToken) {
+  const err = $('#ue-error'); err.innerHTML = '';
+  try { const r = await pedir({ accion: 'usuario_guardar', usuario: UE, nuevo_token: !!nuevoToken }); US = r.usuarios; const u = US.filter(x => x.id === r.id)[0]; if (u) UE = JSON.parse(JSON.stringify(u));
+    if (r.token) { volver(); mostrarToken(u, r.token, r.enlace); } else { toast('Guardado'); volver(); } }
+  catch (e) { err.innerHTML = '<div class="card bad"><div class="aviso">' + h(e.message) + '</div></div>'; }
+}
+ACC['us-guardar'] = () => guardarUsuario(false);
+ACC['ue-token'] = () => { if (confirm('¿Generar un código nuevo para ' + UE.nombre + '? El código actual deja de funcionar en el momento.')) guardarUsuario(true); };
+let tokenVisto = null;
+function mostrarToken(u, token, enlace) {
+  tokenVisto = { texto: 'Portería (Arroyito / Azotey). Hola ' + u.nombre + ': este es su código de acceso personal al app: ' + token + '\nPara entrar directo: ' + enlace + '\nNo lo comparta.', token: token };
+  modal('<div class="stack"><h2>Código de ' + h(u.nombre) + '</h2><p class="hint">Se muestra <b>solo esta vez</b>: el servidor no lo guarda en claro. Entréguelo a la persona; si se pierde, se genera otro.</p><div class="token">' + h(token) + '</div><button type="button" class="btn primary" data-a="tok-compartir">Enviar por WhatsApp u otro medio</button><button type="button" class="btn" data-a="tok-copiar">Copiar el código y el enlace</button><button type="button" class="btn" data-a="cerrar-modal">Listo</button></div>');
+}
+ACC['tok-copiar'] = async () => { try { await navigator.clipboard.writeText(tokenVisto.texto); toast('Copiado'); } catch (e) { toast('No se pudo copiar: anótelo a mano'); } };
+ACC['tok-compartir'] = async () => { if (navigator.share) { try { await navigator.share({ text: tokenVisto.texto }); } catch (e) {} } else ACC['tok-copiar'](); };
+
+/* ---------- chapas ---------- */
+let CH = { chapa: '', tipo: 'patron', titular: '', nota: '' };
+VISTAS.chapas = {
+  html: () => { const fila = c => '<div class="item" style="cursor:default"><span class="placa">' + h(fmtChapa(c.chapa)) + '</span><div class="gr"><b>' + h(c.titular || (c.tipo === 'patron' ? 'Patrón' : 'En observación')) + '</b>' + (c.nota ? '<span>' + h(c.nota) + '</span>' : '') + '</div><button type="button" class="btn small danger" data-a="ch-borrar" data-chapa="' + h(c.chapa) + '">Quitar</button></div>';
+    const pat = D.chapas.filter(c => c.tipo === 'patron'), obs = D.chapas.filter(c => c.tipo === 'observado');
+    return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Chapas de patrón y en observación</h2>' +
+      '<form class="card stack" data-s="ch-guardar"><label class="f"><span>Chapa</span><input type="text" class="chapa" style="font-size:24px;min-height:56px" data-i="ch" data-k="chapa" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AAAA 123" value="' + h(CH.chapa) + '"></label>' +
+      '<div class="chips"><button type="button" class="chip' + (CH.tipo === 'patron' ? ' on' : '') + '" aria-pressed="' + (CH.tipo === 'patron') + '" data-a="ch-tipo" data-v="patron">Patrón: pasa sin verificación</button><button type="button" class="chip' + (CH.tipo === 'observado' ? ' on' : '') + '" aria-pressed="' + (CH.tipo === 'observado') + '" data-a="ch-tipo" data-v="observado">En observación: avisa</button></div>' +
+      '<label class="f"><span>' + (CH.tipo === 'patron' ? 'De quién es' : 'Por qué está en observación') + '</span><input type="text" data-i="ch" data-k="' + (CH.tipo === 'patron' ? 'titular' : 'nota') + '" maxlength="120" value="' + h(CH.tipo === 'patron' ? CH.titular : CH.nota) + '"></label><div id="ch-error" role="alert"></div><button type="submit" class="btn primary">Agregar</button></form>' +
+      '<h3>Patrón (' + pat.length + ')</h3>' + (pat.length ? '<div class="card lista">' + pat.map(fila).join('') + '</div>' : '<p class="hint">Ninguna.</p>') +
+      '<h3>En observación (' + obs.length + ')</h3>' + (obs.length ? '<div class="card lista">' + obs.map(fila).join('') + '</div>' : '<p class="hint">Ninguna. Una chapa en observación muestra un aviso rojo al portero y avisa a los directores cuando ingresa.</p>') + '</div>'; },
+  alCambiar: () => { if (!document.activeElement || !document.activeElement.matches('input')) pintar(true); }
+};
+INP.ch = el => { CH[el.dataset.k] = el.dataset.k === 'chapa' ? normChapa(el.value) : el.value; };
+ACC['ch-tipo'] = el => { CH.tipo = el.dataset.v; pintar(true); };
+ACC['ch-guardar'] = async () => { const err = $('#ch-error'); err.innerHTML = ''; try { const r = await pedir({ accion: 'chapa_guardar', chapa: CH.chapa, tipo: CH.tipo, titular: CH.titular, nota: CH.nota }); CH = { chapa: '', tipo: CH.tipo, titular: '', nota: '' }; aplicarEstado(r); toast('Chapa agregada'); pintar(true); } catch (e) { err.innerHTML = '<div class="card bad"><div class="aviso">' + h(e.message) + '</div></div>'; } };
+ACC['ch-borrar'] = async el => { if (!confirm('¿Quitar la chapa ' + fmtChapa(el.dataset.chapa) + ' de la lista?')) return; try { aplicarEstado(await pedir({ accion: 'chapa_borrar', chapa: el.dataset.chapa })); toast('Chapa quitada'); pintar(true); } catch (e) { toast(e.message); } };
+
+/* ---------- parámetros ---------- */
+const PARAMS = [['limite_paso_min', 'Límite para los que van de paso', 'minutos', 'Pasado ese tiempo sin salir, el app alerta y se avisa por WhatsApp a todos.'], ['horas_visita_larga', 'Visita larga a una estancia', 'horas', 'A partir de ahí el app la resalta al portero en la salida. No manda aviso.'], ['retencion_ci_dias', 'Guardar las fotos de cédulas', 'días', '0 = no se borran nunca. Con un número, se borran solas pasado ese plazo.']];
+const AVISOS = [['aviso_ingresos', 'Ingreso a una estancia', 'A los directores de esa estancia, cada vez que alguien entra con destino a ella.'], ['aviso_paso', 'De paso con demora', 'A todos, cuando un vehículo de paso supera el límite.'], ['aviso_novedades', 'Novedades', 'Personas que no coinciden en la salida, salida sin entrada, chapa en observación.'], ['aviso_salidas', 'Cada salida', 'A los directores de la estancia, también cuando el vehículo sale.']];
+VISTAS.parametros = {
+  html: () => { const p = D.params.todos || {}; const si = v => /^(si|sí|true|1)$/i.test(String(v));
+    return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Límite de paso y avisos</h2>' +
+      PARAMS.map(x => '<form class="card stack tight" data-s="par-guardar" data-k="' + x[0] + '"><label class="f"><span>' + x[1] + ' (' + x[2] + ')</span><div class="row nw"><input type="number" inputmode="numeric" min="0" step="1" name="v" value="' + h(p[x[0]]) + '"><button type="submit" class="btn auto" style="flex:0 0 auto">Guardar</button></div><span class="hint">' + x[3] + '</span></label></form>').join('') +
+      '<h3>Avisos por WhatsApp</h3><div class="card stack tight">' + AVISOS.map(x => '<label class="check" style="align-items:flex-start"><input type="checkbox" data-a="par-aviso" data-k="' + x[0] + '"' + (si(p[x[0]]) ? ' checked' : '') + '><span><b>' + x[1] + '</b><br><span class="hint">' + x[2] + '</span></span></label>').join('') + '</div></div>'; }
+};
+async function guardarParam(k, v) { try { aplicarEstado(await pedir({ accion: 'param_guardar', clave: k, valor: v })); toast('Guardado'); } catch (e) { toast(e.message, 5000); pintar(true); } }
+ACC['par-guardar'] = f => guardarParam(f.dataset.k, f.elements.v.value);
+ACC['par-aviso'] = el => guardarParam(el.dataset.k, el.checked ? 'si' : 'no');
+
+/* ---------- WhatsApp ---------- */
+let WA = null;
+VISTAS.whatsapp = {
+  html: () => { const w = WA; const si = (v, a, b) => '<span class="tag ' + (v ? 'ok' : 'bad') + '">' + (v ? a : b) + '</span>';
+    return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>WhatsApp y lectura por IA</h2>' + (!w ? '<div class="card" id="wa-carga"><span class="spin"></span> Consultando…</div>' :
+      '<div class="card stack tight"><div>Envío de avisos: ' + si(w.activo, 'encendido', 'apagado (solo simula)') + '</div><div>Token de WhatsApp: ' + si(w.token, 'cargado', 'falta') + '</div><div>Modo de prueba: ' + (w.prueba ? '<span class="tag warn">todo va a un solo número</span>' : '<span class="tag ok">no</span>') + '</div><div>Lectura de chapa y cédula por IA: ' + si(w.ia, 'configurada', 'falta la clave') + '</div><p class="hint">Estas claves se cambian en el servidor (Propiedades del script), no desde el app. Servidor ' + h(w.version) + '.</p></div>' +
+      '<h3>Modelos aprobados por la Meta</h3>' + (w.modelos ? (w.modelos.length ? '<table class="t"><tr><th>Modelo</th><th>Idioma</th><th>Estado</th></tr>' + w.modelos.map(m => '<tr><td>' + h(m.nombre) + '</td><td>' + h(m.idioma) + '</td><td>' + h(m.estado) + (m.motivo ? ' · ' + h(m.motivo) : '') + '</td></tr>').join('') + '</table>' : '<p class="hint">Todavía no se crearon: ejecute crearModelosWhatsApp en el servidor.</p>') : '<p class="hint">' + h(w.modelos_error || 'Sin token no se puede consultar.') + '</p>') +
+      '<button type="button" class="btn" data-a="wa-prueba">Mandarme un mensaje de prueba</button><h3>Últimos avisos</h3>' + (w.ultimos.length ? '<table class="t"><tr><th>Fecha</th><th>Aviso</th><th>Para</th><th>Estado</th></tr>' + w.ultimos.map(x => '<tr><td class="mono">' + h(String(x.fecha).slice(5, 16).replace('T', ' ')) + '</td><td>' + h(x.evento) + '</td><td>' + h(x.para) + '</td><td>' + h(x.estado) + (x.error ? '<br><span class="small muted">' + h(x.error) + '</span>' : '') + '</td></tr>').join('') + '</table>' : '<p class="hint">Todavía no salió ninguno.</p>')) + '</div>'; },
+  listo: async () => { try { WA = await pedir({ accion: 'whatsapp_estado', modelos: true }, { timeout: 40000 }); const v = vistaActual(); if (v && v.nombre === 'whatsapp' && !$('table.t') && $('#wa-carga')) pintar(); } catch (e) { const c = $('#wa-carga'); if (c) c.textContent = e.message; } }
+};
+ACC['wa-prueba'] = async el => { el.disabled = true; try { const r = await api({ accion: 'whatsapp_prueba' }); toast(r && r.ok ? 'Mensaje enviado: revise su WhatsApp' : 'No salió: ' + ((r && r.error) || 'sin respuesta'), 6000); } catch (e) { toast(e.message); } el.disabled = false; };
+
+/* ================= actualización y arranque ================= */
+let swReg = null, actPendiente = '';
+const VISTAS_OCUPADAS = ['entrada', 'salida', 'salidasin', 'usuario'];
+async function aplicarActualizacion() {
+  const v = vistaActual(); if (v && VISTAS_OCUPADAS.indexOf(v.nombre) >= 0) return; if ($('.modal')) return;
+  try { sessionStorage.setItem('por.actualizado', actPendiente); } catch (e) {} try { if (swReg) await swReg.update(); } catch (e) {} location.reload();
+}
+async function buscarActualizacion(manual) {
+  if (!navigator.onLine) { if (manual) toast('Sin señal'); return; }
+  try { const r = await fetch('sw.js?v=' + Date.now(), { cache: 'no-store' }); if (r.ok) { const m = /APP_VERSION\s*=\s*'([^']+)'/.exec(await r.text()); if (m && m[1] !== APP_VERSION) { actPendiente = m[1]; aplicarActualizacion(); return; } } } catch (e) {}
+  await leerConfig(); if (manual) toast('Ya tiene la última versión (' + APP_VERSION + ')');
+}
+ACC['actualizar-app'] = () => buscarActualizacion(true);
+const URL_OK = u => /^https:\/\/\S+$/.test(u) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(u);
+async function leerConfig() { try { const r = await fetch('config.json?v=' + Date.now(), { cache: 'no-store' }); if (r.ok) { const c = await r.json(); if (c && c.endpoint && URL_OK(c.endpoint) && c.endpoint !== cfg.endpoint) { cfg.endpoint = c.endpoint; delete cfg.endpoint_manual; guardarCfg(); } } } catch (e) {} }
+async function cargarCola() { try { cola = (await idb.todos('cola')).sort((a, b) => a.creado - b.creado); } catch (e) { cola = []; } serieDatos++; pintarRed(); }
+setInterval(() => { buscarActualizacion(false); }, 15 * 60000);
+setInterval(() => { if (actPendiente) aplicarActualizacion(); }, 20000);
+
+async function iniciar() {
+  document.documentElement.setAttribute('data-theme', cfg.tema === 'light' ? 'light' : 'dark');
+  await leerConfig(); await cargarCola(); podarFotos();
+  const u = new URL(location.href); const r = u.searchParams.get('r'); if (r && /^[A-Za-z0-9_-]{8,60}$/.test(r)) enlacePendiente = r;
+  const mt = /[#&]t=([A-Za-z0-9-]{10,24})/.exec(location.hash || ''); let errorEnlace = '';
+  if (mt || r) { try { history.replaceState({}, '', location.pathname); } catch (e) {} }
+  if (mt && (!ses || ses.token.replace(/[^A-Za-z0-9]/g, '').toUpperCase() !== mt[1].replace(/-/g, '').toUpperCase())) {
+    if (cola.length) toast('Hay registros sin enviar con la sesión actual: no se cambió de usuario', 6000);
+    else { try { await entrarCon(mt[1]); } catch (e) { errorEnlace = e.message; } }
+  }
+  if (ses && ses.usuario && ses.usuario.rol) { irAlInicio(); sincronizar(true).then(() => enviarCola()); } else raiz('ingreso', { error: errorEnlace });
+  try { history.replaceState({ n: 0 }, ''); } catch (e) {}
+  if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { swReg = reg; }).catch(() => {});
+    let teniaControl = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!teniaControl) { teniaControl = true; return; } actPendiente = actPendiente || 'nueva'; aplicarActualizacion(); });
+  }
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+  setTimeout(() => buscarActualizacion(false), 5000);
+  { let v = null; try { v = sessionStorage.getItem('por.actualizado'); sessionStorage.removeItem('por.actualizado'); } catch (e) {} if (v) setTimeout(() => toast('App actualizado' + (v !== 'nueva' ? ' a la versión ' + APP_VERSION : '')), 800); }
+}
+window.__porteria = { get datos() { return D; }, get cola() { return cola; }, sincronizar: sincronizar, enviarCola: enviarCola, tictac: tictac, revisarAlertas: revisarAlertas, version: APP_VERSION };
+iniciar();
+})();

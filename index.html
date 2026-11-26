@@ -1,0 +1,1106 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Portería</title>
+<meta name="description" content="Control de entradas y salidas de los portones Arroyito y Azotey · Ypoti, Itavera y Guayevi">
+<meta name="theme-color" content="#0C1710">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<script>try{var c=JSON.parse(localStorage.getItem('por.cfg')||'{}');document.documentElement.setAttribute('data-theme',c.tema==='light'?'light':'dark');}catch(e){document.documentElement.setAttribute('data-theme','dark');}</script>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono-192.png">
+<link rel="apple-touch-icon" href="icono-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Portería">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#0C1710; --surface:#122018; --surface-2:#192B20; --line:#27402F; --line-strong:#3F5A48;
+  --ink:#EEF1E9; --ink-2:#BFC7BA; --ink-3:#8D9789;
+  --brand:#5CB37A; --brand-ink:#0E1A12; --brand-soft:#213B2A; --brand-deep:#3F8F5C;
+  --accent:#E07E66; --accent-ink:#1A0D09; --accent-soft:#3F2219;
+  --ypoti:#5CB37A; --itavera:#6FA8D8; --guayevi:#B58DD8; --paso:#D6B058; --patron:#6FBFBA;
+  --ok:#5CB37A; --warn:#D6B058; --bad:#E07E66; --warn-soft:#3A3117; --bad-soft:#3F211B; --ok-soft:#213B2A; --info-soft:#1C2E3A;
+  --focus:#6FA8D8;
+  --font-display:"Archivo","Arial Narrow",system-ui,sans-serif;
+  --font-body:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+:root[data-theme="light"]{
+  color-scheme:light;
+  --bg:#F4F3EE; --surface:#FFFFFF; --surface-2:#ECEAE2; --line:#D6D3C7; --line-strong:#A8A597;
+  --ink:#1B1F1B; --ink-2:#4B534A; --ink-3:#6F776B;
+  --brand:#04522B; --brand-ink:#FFFFFF; --brand-soft:#DCEAE0; --brand-deep:#033B1F;
+  --accent:#8A2A12; --accent-ink:#FFFFFF; --accent-soft:#F3DFD9;
+  --ypoti:#04522B; --itavera:#1F5A7A; --guayevi:#6A4A8C; --paso:#8A5F00; --patron:#1F6B66;
+  --ok:#04522B; --warn:#8A5F00; --bad:#8A2A12; --warn-soft:#FBF0D3; --bad-soft:#F6E0DA; --ok-soft:#DCEAE0; --info-soft:#DDE8EF;
+  --focus:#1F5A7A;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:16.5px;line-height:1.5;padding:0 16px calc(96px + env(safe-area-inset-bottom))}
+h1,h2,h3{font-family:var(--font-display);font-variation-settings:'wdth' 90;letter-spacing:-.01em;line-height:1.15;margin:0;text-wrap:balance}
+h1{font-size:22px;font-weight:700} h2{font-size:19px;font-weight:700}
+h3{font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--ink-3);font-variation-settings:'wdth' 100}
+p{margin:0} a{color:var(--brand)}
+.app{max-width:560px;margin:0 auto}
+.mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.hidden{display:none !important}
+.muted{color:var(--ink-3)} .small{font-size:13.5px} .center{text-align:center}
+
+/* cabecera */
+header.top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-block:12px 10px;border-bottom:1px solid var(--line);margin-bottom:14px;position:sticky;top:0;background:var(--bg);z-index:8}
+header.top .quien{min-width:0}
+header.top h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header.top small{display:block;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-3);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header.top .tools{display:flex;gap:6px;align-items:center;flex:none}
+.pill{display:inline-flex;align-items:center;gap:6px;font-family:var(--font-mono);font-size:11.5px;font-weight:500;padding:6px 10px;border-radius:999px;background:var(--surface);color:var(--ink-2);border:1px solid var(--line);white-space:nowrap;appearance:none;cursor:pointer;min-height:32px}
+.pill.net::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ink-3)}
+.pill.net.online::before{background:var(--ok);box-shadow:0 0 0 3px var(--ok-soft)}
+.pill.net.offline::before{background:var(--warn)}
+.pill.net.pend{color:var(--warn);border-color:var(--warn)}
+.pill.porton{font-family:var(--font-display);font-weight:700;font-size:13px;color:var(--ink);background:var(--surface-2);border-color:var(--line-strong)}
+
+/* botones */
+.btn{appearance:none;font-family:var(--font-display);font-variation-settings:'wdth' 95;font-size:15.5px;font-weight:700;border-radius:9px;padding:11px 16px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;width:100%;text-align:center;line-height:1.2;text-decoration:none}
+.btn.primary{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
+.btn.accent{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.big{min-height:62px;font-size:18.5px;border-radius:12px;font-variation-settings:'wdth' 90}
+.btn.danger{border-color:var(--bad);color:var(--bad)}
+.btn.small{font-size:13px;padding:6px 11px;border-radius:7px;min-height:36px;width:auto}
+.btn.auto{width:auto}
+.btn:disabled{opacity:.5;cursor:default}
+.btn:active:not(:disabled){filter:brightness(.93)}
+.btn .sub{display:block;font-family:var(--font-body);font-weight:400;font-size:12.5px;opacity:.85;margin-top:2px}
+.btn.stackb{flex-direction:column;gap:0}
+.linkbtn{appearance:none;background:none;border:0;color:var(--brand);font:inherit;font-size:14.5px;text-decoration:underline;cursor:pointer;padding:8px 0;min-height:40px}
+.row{display:flex;gap:10px;flex-wrap:wrap} .row > *{flex:1 1 140px}
+.row.nw{flex-wrap:nowrap} .row.nw > *{flex:1 1 0;min-width:0}
+.stack{display:flex;flex-direction:column;gap:12px} .stack.tight{gap:8px} .stack.loose{gap:18px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.card.flat{background:var(--surface-2);border-color:transparent}
+.card.warn{border-color:var(--warn);background:var(--warn-soft)}
+.card.bad{border-color:var(--bad);background:var(--bad-soft)}
+.card.ok{border-color:var(--ok);background:var(--ok-soft)}
+.card.tap{cursor:pointer}
+.back{appearance:none;background:none;border:0;color:var(--ink-2);font-family:var(--font-display);font-weight:600;font-size:14.5px;padding:6px 0;cursor:pointer;min-height:40px;display:inline-flex;align-items:center;gap:6px}
+
+/* formularios */
+label.f{display:flex;flex-direction:column;gap:5px}
+label.f > span:first-child, .lbl{font-family:var(--font-display);font-variation-settings:'wdth' 100;font-weight:600;font-size:12.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3)}
+.hint{font-weight:400;font-size:13px;line-height:1.45;color:var(--ink-3)}
+input[type=text],input[type=number],input[type=date],input[type=search],input[type=tel],select,textarea{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line-strong);border-radius:9px;padding:11px 12px;min-height:48px;width:100%;min-width:0}
+textarea{min-height:76px;resize:vertical}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+input.chapa{font-family:var(--font-mono);font-weight:600;font-size:30px;letter-spacing:.06em;text-transform:uppercase;text-align:center;min-height:68px;border-width:2px;border-radius:12px}
+input.chapa::placeholder{color:var(--ink-3);opacity:.55;letter-spacing:.02em;font-weight:500}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{appearance:none;font:inherit;font-size:14.5px;font-weight:500;color:var(--ink-2);background:var(--surface);border:1px solid var(--line-strong);border-radius:999px;padding:9px 14px;min-height:42px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.chip.on{background:var(--brand);border-color:var(--brand);color:var(--brand-ink);font-weight:600}
+.chip.sm{font-size:13px;padding:6px 11px;min-height:36px}
+.destinos{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dest{appearance:none;font-family:var(--font-display);font-weight:700;font-size:17px;color:var(--ink);background:var(--surface);border:2px solid var(--line-strong);border-radius:12px;min-height:64px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:9px;padding:8px}
+.dest::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--c);flex:none}
+.dest.on{border-color:var(--c);background:color-mix(in srgb,var(--c) 18%,var(--surface))}
+.stepper{display:flex;align-items:center;gap:12px}
+.stepper button{appearance:none;width:56px;height:56px;border-radius:12px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);font-size:28px;font-family:var(--font-display);cursor:pointer;flex:none}
+.stepper .n{font-family:var(--font-mono);font-weight:600;font-size:32px;min-width:64px;text-align:center}
+.check{display:flex;align-items:center;gap:11px;min-height:46px;cursor:pointer;font-size:15px}
+.check input{width:24px;height:24px;accent-color:var(--brand);flex:none}
+
+/* fotos */
+.foto{display:flex;gap:12px;align-items:center}
+.foto .img{width:92px;height:70px;border-radius:9px;background:var(--surface-2) center/cover no-repeat;border:1px solid var(--line);flex:none;display:flex;align-items:center;justify-content:center;font-size:26px;color:var(--ink-3);cursor:pointer}
+.foto .info{flex:1;min-width:0}
+.fotogrande{width:100%;border-radius:11px;border:1px solid var(--line);background:var(--surface-2);display:block;min-height:120px;object-fit:cover;max-height:360px}
+.fotos2{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.fotos2 .fotogrande,.fotos2 .fotoph{min-height:72px;height:96px}
+.fotoprin .fotogrande{max-height:300px}
+.fotoph{border-radius:11px;border:1px dashed var(--line-strong);min-height:110px;display:flex;align-items:center;justify-content:center;color:var(--ink-3);font-size:13.5px;text-align:center;padding:10px}
+.visor{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:50;display:flex;align-items:center;justify-content:center;padding:10px}
+.visor img{max-width:100%;max-height:100%;border-radius:6px}
+
+/* chapa y etiquetas */
+.placa{display:inline-block;font-family:var(--font-mono);font-weight:600;font-size:19px;letter-spacing:.05em;padding:3px 9px;border:2px solid var(--ink-2);border-radius:6px;background:var(--surface-2);color:var(--ink);white-space:nowrap}
+.placa.xl{font-size:30px;padding:5px 14px;border-radius:9px}
+.placa.sin{border-style:dashed;font-family:var(--font-display);font-size:14px;letter-spacing:0;font-weight:600;color:var(--ink-2)}
+.tag{display:inline-flex;align-items:center;gap:5px;font-family:var(--font-display);font-weight:700;font-size:12px;letter-spacing:.03em;text-transform:uppercase;padding:3px 8px;border-radius:999px;border:1px solid var(--c,var(--line-strong));color:var(--c,var(--ink-2));white-space:nowrap}
+.tag.fill{background:var(--c);color:var(--bg)}
+.tag.bad{--c:var(--bad)} .tag.warn{--c:var(--warn)} .tag.ok{--c:var(--ok)}
+.d-Ypoti{--c:var(--ypoti)} .d-Itavera{--c:var(--itavera)} .d-Guayevi{--c:var(--guayevi)} .d-paso{--c:var(--paso)} .d-patron{--c:var(--patron)}
+
+/* tarjetas de la base viva */
+.mov{display:flex;gap:12px;align-items:stretch;padding:12px;border-left:5px solid var(--c,var(--line-strong))}
+.mov .mini{width:66px;height:66px;border-radius:9px;background:var(--surface-2) center/cover no-repeat;flex:none;display:flex;align-items:center;justify-content:center;font-size:26px}
+.mov .cuerpo{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.mov .l1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mov .l2{display:flex;align-items:center;gap:7px;min-width:0;font-size:13.5px;color:var(--ink-2)}
+.mov .l2 .tag{flex:none}
+.mov .l2 .tx{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.mov .l3{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--ink-3)}
+.mov .tiempo{font-family:var(--font-mono);font-weight:600;font-size:15px;color:var(--ink);margin-left:auto}
+.mov.alerta{border-color:var(--bad);background:var(--bad-soft)} .mov.alerta .tiempo{color:var(--bad)}
+.mov.pend{opacity:.8;border-style:dashed}
+.cuenta{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.cuenta > div{background:var(--surface);border:1px solid var(--line);border-radius:11px;padding:9px 6px;text-align:center}
+.cuenta b{display:block;font-family:var(--font-mono);font-size:24px;font-weight:600;line-height:1.1}
+.cuenta span{font-size:11.5px;color:var(--ink-3);font-family:var(--font-display);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.cuenta .al b{color:var(--bad)}
+
+/* reloj de la salida */
+.reloj{text-align:center;padding:16px 10px;border-radius:14px;background:var(--surface);border:2px solid var(--line-strong)}
+.reloj .t{font-family:var(--font-mono);font-weight:600;font-size:34px;line-height:1.15;letter-spacing:-.01em}
+.reloj .u{font-size:13px;color:var(--ink-3);margin-top:4px}
+.reloj.tarde{border-color:var(--bad);background:var(--bad-soft)} .reloj.tarde .t{color:var(--bad)}
+dl.datos{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;margin:0;font-size:15px}
+dl.datos dt{color:var(--ink-3);font-size:13px;font-family:var(--font-display);font-weight:600;text-transform:uppercase;letter-spacing:.04em;padding-top:2px}
+dl.datos dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.aviso{display:flex;gap:10px;align-items:flex-start;font-size:15px;line-height:1.4}
+.aviso::before{content:"!";flex:none;width:24px;height:24px;border-radius:50%;background:var(--bad);color:var(--bg);font-family:var(--font-display);font-weight:800;display:flex;align-items:center;justify-content:center;font-size:15px;margin-top:1px}
+.aviso.info::before{content:"i";background:var(--focus)}
+
+/* pantalla de confirmación */
+.okscreen{min-height:62vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px;padding:26px 14px;border-radius:18px;background:var(--ok-soft);border:2px solid var(--ok)}
+.okscreen .ico{width:92px;height:92px;border-radius:50%;background:var(--ok);color:var(--bg);font-size:54px;display:flex;align-items:center;justify-content:center;font-family:var(--font-display);font-weight:800}
+.okscreen .gran{font-family:var(--font-display);font-weight:800;font-size:30px;line-height:1.1;font-variation-settings:'wdth' 88}
+.okscreen.cuidado{background:var(--warn-soft);border-color:var(--warn)} .okscreen.cuidado .ico{background:var(--warn)}
+
+/* navegación inferior */
+nav.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom);z-index:9}
+nav.tabs .in{display:flex;width:100%;max-width:560px}
+nav.tabs button{appearance:none;flex:1;background:none;border:0;color:var(--ink-3);font-family:var(--font-display);font-weight:600;font-size:12.5px;padding:9px 4px 10px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;min-height:60px;position:relative}
+nav.tabs button .i{font-size:21px;line-height:1}
+nav.tabs button.on{color:var(--brand)}
+nav.tabs .badge{position:absolute;top:5px;left:calc(50% + 8px);background:var(--bad);color:var(--bg);font-family:var(--font-mono);font-size:11px;font-weight:600;border-radius:999px;min-width:19px;height:19px;display:flex;align-items:center;justify-content:center;padding:0 5px}
+
+.toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:11px 16px;border-radius:10px;font-size:14.5px;z-index:60;max-width:min(92vw,520px);box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:40;display:flex;align-items:flex-end;justify-content:center}
+.modal .hoja{background:var(--bg);border:1px solid var(--line);border-radius:16px 16px 0 0;padding:18px 16px calc(20px + env(safe-area-inset-bottom));width:100%;max-width:560px;max-height:88vh;overflow:auto}
+.token{font-family:var(--font-mono);font-weight:600;font-size:25px;letter-spacing:.04em;text-align:center;padding:14px 8px;border:2px dashed var(--line-strong);border-radius:12px;user-select:all;overflow-wrap:anywhere}
+.lista > * + *{border-top:1px solid var(--line)}
+.item{display:flex;align-items:center;gap:10px;padding:12px 2px;min-height:56px;cursor:pointer}
+.item .gr{flex:1;min-width:0} .item .gr > b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .item .gr > span{font-size:13px;color:var(--ink-3);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .fl{color:var(--ink-3);font-size:20px}
+.spin{display:inline-block;width:16px;height:16px;border:2px solid var(--line-strong);border-top-color:var(--brand);border-radius:50%;animation:gira .8s linear infinite;vertical-align:-3px}
+@keyframes gira{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:2.4s}}
+table.t{width:100%;border-collapse:collapse;font-size:13.5px} table.t td,table.t th{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top} table.t th{font-family:var(--font-display);font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3)}
+
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top hidden" id="cab">
+    <div class="quien"><h1 id="cab-titulo">Portería</h1><small id="cab-quien"></small></div>
+    <div class="tools"><button type="button" class="pill porton hidden" id="cab-porton" data-a="elegir-porton"></button><span class="pill net" id="net" role="status">…</span></div>
+  </header>
+  <main id="vista"><p style="padding:40px 0;text-align:center;color:#8D9789">Cargando…</p></main>
+</div>
+<nav class="tabs hidden" id="nav" aria-label="Secciones"><div class="in"></div></nav>
+<input type="file" id="camara" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true" style="position:fixed;left:-99px;top:0;width:1px;height:1px;opacity:0">
+<noscript><p style="padding:20px">Este app necesita JavaScript.</p></noscript>
+<script>
+(function(){
+'use strict';
+const APP_VERSION = '1.0.0';
+const ZONA = 'America/Asuncion';
+const TIPOS = [['camioneta', 'Camioneta', '🛻'], ['auto', 'Auto', '🚗'], ['camion', 'Camión', '🚚'], ['moto', 'Moto', '🏍️'], ['bicicleta', 'Bicicleta', '🚲'], ['a_pie', 'A pie', '🚶'], ['tractor', 'Tractor o máquina', '🚜'], ['otro', 'Otro', '❔']];
+const TIPO = {}; TIPOS.forEach(t => TIPO[t[0]] = { txt: t[1], ico: t[2] });
+const MOTIVOS = ['Trabajo', 'Proveedor o servicio', 'Entrega o retiro de carga', 'Visita', 'Conocer', 'Vecino', 'Otro'];
+const ROL_TXT = { admin: 'Administrador', portero: 'Portero', visor: 'Visualizador' };
+const ALERTA_TXT = { paso_demora: 'De paso con demora', personas_no_coinciden: 'Personas no coinciden', salida_sin_entrada: 'Salida sin entrada', sin_salida: 'Sin salida registrada', entrada_repetida: 'Ya figuraba adentro', chapa_observada: 'Chapa en observación', sin_documento: 'Sin documento', cerrado_admin: 'Cerrado por administración' };
+
+/* ---------- utilidades ---------- */
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const h = s => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const normChapa = s => String(s || '').toUpperCase().normalize('NFD').replace(/[^A-Z0-9]/g, '').slice(0, 12);
+function fmtChapa(c) { c = String(c || ''); const m = /^([A-Z]{3,4})(\d{3})$/.exec(c) || /^(\d{3})([A-Z]{4})$/.exec(c); return m ? m[1] + ' ' + m[2] : c; }
+const nuevoId = p => p + Array.from(crypto.getRandomValues(new Uint8Array(9))).map(b => ('0' + b.toString(16)).slice(-2)).join('');
+const dos = n => String(n).padStart(2, '0');
+function partes(ms) { const o = {}; new Intl.DateTimeFormat('en-GB', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(ms)).forEach(p => o[p.type] = p.value); if (o.hour === '24') o.hour = '00'; return o; }
+const fmtHora = ms => { if (!ms) return ''; const p = partes(ms); return p.hour + ':' + p.minute; };
+const fmtDia = ms => { if (!ms) return ''; const p = partes(ms); return p.year + '-' + p.month + '-' + p.day; };
+function fmtFechaHora(ms) { if (!ms) return ''; const p = partes(ms); const hoy = fmtDia(ahora()); const d = p.year + '-' + p.month + '-' + p.day; return (d === hoy ? 'hoy' : p.day + '/' + p.month) + ' ' + p.hour + ':' + p.minute; }
+function fmtDur(ms, largo) {
+  let s = Math.max(0, Math.floor(ms / 1000)); const d = Math.floor(s / 86400); s -= d * 86400; const hh = Math.floor(s / 3600); s -= hh * 3600; const mm = Math.floor(s / 60); s -= mm * 60;
+  if (largo) return (d ? d + ' d ' : '') + dos(hh) + ' h ' + dos(mm) + ' min ' + dos(s) + ' s';
+  return (d ? d + 'd ' : '') + dos(hh) + ':' + dos(mm) + ':' + dos(s);
+}
+function fmtMin(min) { min = Math.max(0, Math.round(min)); const d = Math.floor(min / 1440), hh = Math.floor((min % 1440) / 60), m = min % 60; return (d ? d + ' d ' : '') + (d || hh ? hh + ' h ' : '') + m + ' min'; }
+const ls = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} }
+};
+
+/* ---------- base local (cola de envío y fotos) ---------- */
+const idb = (() => {
+  let dbp = null; const mem = { cola: new Map(), fotos: new Map() };
+  function abrir() { if (dbp) return dbp; dbp = new Promise(res => { try { const rq = indexedDB.open('porteria', 1); rq.onupgradeneeded = () => { const db = rq.result; ['cola', 'fotos'].forEach(s => { if (!db.objectStoreNames.contains(s)) db.createObjectStore(s); }); }; rq.onsuccess = () => res(rq.result); rq.onerror = () => res(null); rq.onblocked = () => res(null); } catch (e) { res(null); } }); return dbp; }
+  function op(store, modo, fn) { return abrir().then(db => { if (!db) return fn(null); return new Promise((res, rej) => { let out; const t = db.transaction(store, modo); const rq = fn(t.objectStore(store)); if (rq) rq.onsuccess = () => { out = rq.result; }; t.oncomplete = () => res(out); t.onerror = t.onabort = () => rej(t.error || new Error('no se pudo guardar en el teléfono')); }); }); }
+  return {
+    get: (st, k) => op(st, 'readonly', s => s ? s.get(k) : null).then(v => v === undefined || v === null ? (mem[st].get(k) || null) : v),
+    set: (st, k, v) => op(st, 'readwrite', s => { if (!s) { mem[st].set(k, v); return null; } return s.put(v, k); }),
+    del: (st, k) => op(st, 'readwrite', s => { mem[st].delete(k); return s ? s.delete(k) : null; }),
+    todos: st => op(st, 'readonly', s => s ? s.getAll() : null).then(v => v || Array.from(mem[st].values())),
+    claves: st => op(st, 'readonly', s => s ? s.getAllKeys() : null).then(v => v || Array.from(mem[st].keys()))
+  };
+})();
+
+/* ---------- estado ---------- */
+let cfg = Object.assign({ endpoint: '', tema: 'dark', porton: '', disp: '' }, ls.get('por.cfg', {}));
+if (!cfg.disp) { cfg.disp = nuevoId('d'); ls.set('por.cfg', cfg); }
+let ses = ls.get('por.ses', null);
+const D_VACIO = () => ({ rev: '', vivo: [], chapas: [], params: { limite_paso_min: 40, horas_visita_larga: 12 }, config: { estancias: ['Ypoti', 'Itavera', 'Guayevi'], paso: 'De paso', portones: ['Arroyito', 'Azotey'], ia: false }, desfase: 0, ultSync: 0 });
+let D = Object.assign(D_VACIO(), ls.get('por.datos', {}));
+let cola = []; let serieDatos = 0;
+const guardarCfg = () => ls.set('por.cfg', cfg);
+function guardarDatos() { if (!ls.set('por.datos', D)) ls.set('por.datos', Object.assign({}, D, { vivo: D.vivo.map(m => Object.assign({}, m, { mini: '' })) })); }
+const ahora = () => Date.now() + (D.desfase || 0);
+const rol = () => (ses && ses.usuario ? ses.usuario.rol : '');
+const esPortero = () => rol() === 'portero', esAdmin = () => rol() === 'admin';
+const porton = () => cfg.porton || (ses && ses.usuario && ses.usuario.porton) || '';
+const PASO = () => D.config.paso;
+const limiteMs = () => (D.params.limite_paso_min || 40) * 60000;
+const claseDestino = m => m.patron === 'si' ? 'd-patron' : m.destino === PASO() ? 'd-paso' : m.destino ? 'd-' + m.destino : '';
+const chapaLista = c => D.chapas.filter(x => x.chapa === c)[0] || null;
+
+/* La base viva que ve la pantalla = lo que mandó el servidor + lo que este teléfono todavía no pudo enviar. */
+let vivoCache = null, vivoSerie = -1;
+function movDeCola(it) { const m = it.cuerpo.mov, o = Number(m.otras_personas) || 0; return Object.assign({}, m, { estado: 'adentro', chapa: normChapa(m.chapa), patron: '', personas: String(o + 1), otras_personas: String(o), carga: m.carga ? 'si' : 'no', entrada_ms: m.hora_tel_ms + (D.desfase || 0), entrada_porton: m.porton, entrada_por: ses ? ses.usuario.nombre : '', alertas: '', salida_ms: 0, sin_chapa: normChapa(m.chapa) ? '' : 'si', sin_documento: m.sin_documento ? 'si' : '', _pend: true }); }
+function vivo() {
+  if (vivoCache && vivoSerie === serieDatos) return vivoCache;
+  const filas = D.vivo.slice();
+  cola.forEach(it => {
+    if (it.error) return; const c = it.cuerpo;
+    if (it.tipo === 'entrada') { if (!filas.some(f => f.id === c.mov.id)) filas.push(movDeCola(it)); }
+    else if (it.tipo === 'salida') { const i = filas.findIndex(f => f.estado === 'adentro' && (c.id ? f.id === c.id : f.chapa && f.chapa === normChapa(c.chapa))); if (i >= 0) filas[i] = Object.assign({}, filas[i], { estado: 'salio', salida_ms: c.hora_tel_ms + (D.desfase || 0), salida_porton: c.porton, personas_salida: String(c.personas_salida), _pend: true }); }
+    else if (it.tipo === 'patron') { const ch = normChapa(c.chapa); const i = filas.findIndex(f => f.estado === 'adentro' && f.chapa === ch); if (i >= 0) filas[i] = Object.assign({}, filas[i], { estado: 'salio', salida_ms: c.hora_tel_ms + (D.desfase || 0), salida_porton: c.porton, _pend: true }); else filas.push({ id: c.pid, estado: 'adentro', patron: 'si', chapa: ch, tipo: 'camioneta', destino: '', motivo: 'Patrón', entrada_ms: c.hora_tel_ms + (D.desfase || 0), entrada_porton: c.porton, alertas: '', salida_ms: 0, _pend: true }); }
+  });
+  vivoCache = filas; vivoSerie = serieDatos; return filas;
+}
+const adentro = () => vivo().filter(m => m.estado === 'adentro');
+const enAlerta = m => m.estado === 'adentro' && m.patron !== 'si' && m.destino === PASO() && ahora() - m.entrada_ms > limiteMs();
+const abiertoPorChapa = c => c ? adentro().filter(m => m.chapa === c)[0] || null : null;
+const movPorId = id => vivo().filter(m => m.id === id)[0] || null;
+
+/* ---------- avisos en pantalla ---------- */
+let toastT = null;
+function toast(msg, ms) { let t = $('.toast'); if (!t) { t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); } t.textContent = msg; clearTimeout(toastT); toastT = setTimeout(() => t.remove(), ms || 3800); }
+function sonar() { try { if (navigator.vibrate) navigator.vibrate([250, 120, 250]); const C = window.AudioContext || window.webkitAudioContext; if (!C) return; const a = new C(); [0, .28].forEach(d => { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; o.connect(g); g.connect(a.destination); g.gain.setValueAtTime(.18, a.currentTime + d); o.start(a.currentTime + d); o.stop(a.currentTime + d + .18); }); setTimeout(() => a.close(), 900); } catch (e) {} }
+function modal(html) { cerrarModal(); const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = '<div class="hoja" role="dialog" aria-modal="true">' + html + '</div>'; m.addEventListener('click', e => { if (e.target === m) cerrarModal(); }); document.body.appendChild(m); return m; }
+function cerrarModal() { $$('.modal').forEach(m => m.remove()); }
+function verFoto(src) { const v = document.createElement('div'); v.className = 'visor'; v.innerHTML = '<img alt="Foto ampliada" src="' + h(src) + '">'; v.addEventListener('click', () => v.remove()); document.body.appendChild(v); }
+
+/* ---------- red y servidor ---------- */
+async function api(body, opc) {
+  opc = opc || {};
+  if (!cfg.endpoint) throw new Error('Falta configurar la dirección del servidor');
+  const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null; const to = setTimeout(() => { if (ctrl) ctrl.abort(); }, opc.timeout || 30000);
+  const cuerpo = Object.assign({ token: ses ? ses.token : undefined, appv: APP_VERSION, disp: cfg.disp }, body);
+  try {
+    const res = await fetch(cfg.endpoint, { method: 'POST', body: JSON.stringify(cuerpo), redirect: 'follow', signal: ctrl ? ctrl.signal : undefined });
+    const txt = await res.text(); let j = null; try { j = JSON.parse(txt); } catch (e) { throw new Error('el servidor respondió algo inesperado (HTTP ' + res.status + ')'); }
+    if (j && j.sesion_invalida && ses && cuerpo.token === ses.token && !opc.sinCorte) sesionVencida(j.error);
+    return j;
+  } catch (e) { if (e && e.name === 'AbortError') throw new Error('el servidor no respondió a tiempo'); throw e; }
+  finally { clearTimeout(to); }
+}
+/* Para las pantallas de consulta: devuelve la respuesta o lanza el error con el texto del servidor. */
+async function pedir(body, opc) { const r = await api(body, opc); if (!r || !r.ok) throw new Error((r && r.error) || 'el servidor no respondió'); return r; }
+function aplicarEstado(r) {
+  if (!r || !r.ok) return;
+  if (r.hora) { D.desfase = r.hora - Date.now(); D.ultSync = Date.now(); }
+  if (r.usuario && ses) { const cambio = JSON.stringify(ses.usuario) !== JSON.stringify(r.usuario); ses.usuario = r.usuario; if (cambio) { ls.set('por.ses', ses); pintarCabecera(); pintarNav(); } }
+  if (!r.igual && r.vivo) { D.rev = r.rev; D.vivo = r.vivo; if (r.chapas) D.chapas = r.chapas; if (r.params) D.params = r.params; if (r.config) D.config = r.config; serieDatos++; guardarDatos(); alCambiarDatos(); }
+  else guardarDatos();
+}
+let sincronizando = false;
+async function sincronizar(forzar, ms) {
+  if (!ses || sincronizando || !navigator.onLine || !cfg.endpoint) return false; sincronizando = true;
+  try { const r = await api({ accion: 'sync', rev: forzar ? '' : D.rev }, { timeout: ms || 25000 }); aplicarEstado(r); return !!(r && r.ok); } catch (e) { return false; } finally { sincronizando = false; pintarRed(); }
+}
+function pintarRed() {
+  const p = $('#net'); if (!p) return; const pend = cola.filter(x => !x.error).length, err = cola.filter(x => x.error).length; const on = navigator.onLine;
+  p.className = 'pill net ' + (on ? 'online' : 'offline') + (pend || err ? ' pend' : '');
+  p.textContent = err ? err + ' con error' : pend ? pend + (pend === 1 ? ' pendiente' : ' pendientes') : on ? 'En línea' : 'Sin señal';
+}
+window.addEventListener('online', () => { pintarRed(); enviarCola(); sincronizar(); });
+window.addEventListener('offline', pintarRed);
+
+/* ---------- cola de envío: nada de lo registrado se pierde si no hay señal ---------- */
+const ACCION = { entrada: 'entrada', salida: 'salida', patron: 'paso_patron' };
+const alEnviar = {}; // id de la cola → función que recibe la respuesta del servidor (para la pantalla que está esperando)
+async function encolar(tipo, cuerpo, id) { const it = { id: id, tipo: tipo, cuerpo: cuerpo, creado: Date.now(), intentos: 0 }; cola.push(it); serieDatos++; try { await idb.set('cola', it.id, it); } catch (e) { toast('No se pudo guardar en el teléfono: anote este registro en papel'); } pintarRed(); enviarCola(); return it; }
+async function quitarDeCola(id) { cola = cola.filter(x => x.id !== id); serieDatos++; try { await idb.del('cola', id); } catch (e) {} }
+let enviando = false, reintentoT = null, esperaReintento = 8000;
+function reintentarLuego() { clearTimeout(reintentoT); reintentoT = setTimeout(enviarCola, esperaReintento); esperaReintento = Math.min(esperaReintento * 1.6, 90000); }
+async function enviarCola() {
+  if (enviando || !ses || !cfg.endpoint) return; if (!navigator.onLine) { pintarRed(); return; }
+  enviando = true; clearTimeout(reintentoT);
+  try {
+    for (;;) {
+      const it = cola.filter(x => !x.error)[0]; if (!it) break;
+      const cuerpo = JSON.parse(JSON.stringify(it.cuerpo)); if (it.tipo === 'entrada') cuerpo.mov.enviado_ms = Date.now(); else cuerpo.enviado_ms = Date.now();
+      let r = null; it.intentos++;
+      try { r = await api(Object.assign({ accion: ACCION[it.tipo] }, cuerpo), { timeout: 70000 }); } catch (e) { reintentarLuego(); break; }
+      if (r && r.ok) { esperaReintento = 8000; await quitarDeCola(it.id); aplicarEstado(r); if (alEnviar[it.id]) { try { alEnviar[it.id](r); } catch (e) {} delete alEnviar[it.id]; } continue; }
+      if (r && r.sesion_invalida) break;
+      if (!r || r.interno) { reintentarLuego(); break; }
+      it.error = r.error || 'el servidor lo rechazó'; serieDatos++; try { await idb.set('cola', it.id, it); } catch (e) {}
+      toast('No se pudo registrar: ' + it.error, 6000); alCambiarDatos();
+    }
+  } finally { enviando = false; pintarRed(); }
+}
+
+/* ---------- fotos ---------- */
+function comprimir(archivo, lado, calidad) {
+  return new Promise((res, rej) => { const url = URL.createObjectURL(archivo); const img = new Image();
+    img.onload = () => { let w = img.naturalWidth, hh = img.naturalHeight; const s = Math.min(1, lado / Math.max(w, hh)); w = Math.max(1, Math.round(w * s)); hh = Math.max(1, Math.round(hh * s)); const c = document.createElement('canvas'); c.width = w; c.height = hh; c.getContext('2d').drawImage(img, 0, 0, w, hh); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', calidad)); };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('No se pudo leer la foto')); }; img.src = url; });
+}
+function achicar(dataUrl, lado, calidad) { return new Promise(res => { const img = new Image(); img.onload = () => { const s = Math.min(1, lado / Math.max(img.naturalWidth, img.naturalHeight)); const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.naturalWidth * s)); c.height = Math.max(1, Math.round(img.naturalHeight * s)); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', calidad)); }; img.onerror = () => res(''); img.src = dataUrl; }); }
+/* Abre la cámara del teléfono y devuelve la foto ya achicada (o null si se canceló). */
+function sacarFoto() {
+  return new Promise(res => { const inp = $('#camara'); inp.value = ''; let listo = false;
+    inp.onchange = async () => { if (listo) return; listo = true; const f = inp.files && inp.files[0]; if (!f) return res(null); try { res(await comprimir(f, 1600, .82)); } catch (e) { toast(e.message); res(null); } };
+    inp.oncancel = () => { if (!listo) { listo = true; res(null); } };
+    inp.click(); });
+}
+const fotosMem = new Map();
+async function fotoGuardar(id, data) { fotosMem.set(id, data); try { await idb.set('fotos', id, { t: Date.now(), d: data }); } catch (e) {} }
+async function fotoTraer(id) {
+  if (!id) return null; if (fotosMem.has(id)) return fotosMem.get(id);
+  try { const v = await idb.get('fotos', id); if (v && v.d) { fotosMem.set(id, v.d); return v.d; } } catch (e) {}
+  if (!navigator.onLine) return null;
+  try { const r = await api({ accion: 'foto', id: id }, { timeout: 40000 }); if (r && r.ok && r.imagen) { fotoGuardar(id, r.imagen); return r.imagen; } } catch (e) {}
+  return null;
+}
+async function podarFotos() { try { const ks = await idb.claves('fotos'); if (ks.length < 260) return; const todas = []; for (const k of ks) { const v = await idb.get('fotos', k); todas.push([k, (v && v.t) || 0]); } todas.sort((a, b) => a[1] - b[1]); for (const x of todas.slice(0, todas.length - 180)) await idb.del('fotos', x[0]); } catch (e) {} }
+/* Pone en la página las fotos que se piden con data-foto="id" (primero las del teléfono, si no las del servidor). */
+function cargarFotos(raiz) {
+  $$('[data-foto]', raiz || document).forEach(async el => {
+    const id = el.dataset.foto; if (!id || el.dataset.cargada) return; el.dataset.cargada = '1';
+    const d = await fotoTraer(id); if (!el.isConnected) return;
+    if (d) { if (el.tagName === 'IMG') { el.src = d; el.classList.remove('hidden'); const ph = el.nextElementSibling; if (ph && ph.classList.contains('fotoph')) ph.remove(); } else el.style.backgroundImage = 'url(' + d + ')'; }
+    else { const ph = el.nextElementSibling; if (ph && ph.classList.contains('fotoph')) ph.textContent = navigator.onLine ? 'La foto no está disponible' : 'Sin señal: la foto se verá al volver la conexión'; }
+  });
+}
+
+/* ---------- navegación ---------- */
+const VISTAS = {}; const ACC = {}; const INP = {}; const pila = [];
+const vistaActual = () => pila[pila.length - 1] || null;
+function pintar(conservarScroll) {
+  const v = vistaActual(); if (!v) return; const def = VISTAS[v.nombre]; const y = window.scrollY;
+  $('#vista').innerHTML = def.html(v.args || {}); pintarCabecera(); pintarNav();
+  window.scrollTo(0, conservarScroll ? y : 0); if (def.listo) def.listo(v.args || {}); cargarFotos();
+}
+function ir(nombre, args) { pila.push({ nombre: nombre, args: args || {} }); try { history.pushState({ n: pila.length }, ''); } catch (e) {} pintar(); }
+function reemplazar(nombre, args) { pila[pila.length - 1] = { nombre: nombre, args: args || {} }; pintar(); }
+function raiz(nombre, args) { pila.length = 0; pila.push({ nombre: nombre, args: args || {} }); pintar(); }
+function volver() { if (pila.length > 1) { pila.pop(); pintar(); } }
+window.addEventListener('popstate', () => { if ($('.visor')) { $('.visor').remove(); return; } if ($('.modal')) { cerrarModal(); return; } const v = vistaActual(); const def = v && VISTAS[v.nombre]; if (def && def.alSalir && !def.alSalir(v.args)) { try { history.pushState({}, ''); } catch (e) {} return; } volver(); });
+function alCambiarDatos() { const v = vistaActual(); if (!v) return; const def = VISTAS[v.nombre]; if (def.alCambiar) def.alCambiar(v.args || {}); pintarNav(); revisarAlertas(); }
+const TABS = () => [esPortero() ? ['porton', 'Portón', '🚧'] : null, ['adentro', 'Adentro', '📋'], ['historial', 'Historial', '🗂️'], ['mas', 'Más', '☰']].filter(Boolean);
+function pintarNav() {
+  const nav = $('#nav'); if (!ses) { nav.classList.add('hidden'); return; } nav.classList.remove('hidden');
+  const base = pila[0] ? pila[0].nombre : ''; const nAl = adentro().filter(enAlerta).length;
+  $('.in', nav).innerHTML = TABS().map(t => '<button type="button" data-a="tab" data-tab="' + t[0] + '" class="' + (base === t[0] ? 'on' : '') + '"' + (base === t[0] ? ' aria-current="page"' : '') + '><span class="i" aria-hidden="true">' + t[2] + '</span>' + t[1] + (t[0] === 'adentro' && nAl ? '<span class="badge">' + nAl + '</span>' : '') + '</button>').join('');
+}
+function pintarCabecera() {
+  const c = $('#cab'); if (!ses) { c.classList.add('hidden'); return; } c.classList.remove('hidden');
+  $('#cab-titulo').textContent = 'Portería'; $('#cab-quien').textContent = ses.usuario.nombre + ' · ' + (ROL_TXT[ses.usuario.rol] || '');
+  const p = $('#cab-porton'); if (esPortero()) { p.classList.remove('hidden'); p.textContent = porton() ? '🚧 ' + porton() : 'Elegir portón'; } else p.classList.add('hidden');
+  pintarRed();
+}
+ACC.tab = el => { const t = el.dataset.tab; const v = vistaActual(); const def = v && VISTAS[v.nombre]; if (def && def.alSalir && !def.alSalir(v.args)) return; raiz(t); };
+ACC.volver = () => { const v = vistaActual(); const def = v && VISTAS[v.nombre]; if (def && def.alSalir && !def.alSalir(v.args)) return; volver(); };
+ACC['ver-foto'] = async el => { const src = el.dataset.src || (el.tagName === 'IMG' ? el.src : '') || (el.dataset.foto ? await fotoTraer(el.dataset.foto) : ''); if (src) verFoto(src); };
+ACC['cerrar-modal'] = cerrarModal;
+ACC['elegir-porton'] = () => {
+  modal('<div class="stack"><h2>¿En qué portón está de guardia?</h2><p class="hint">Queda guardado en este teléfono. Cada entrada y salida se registra con el portón elegido.</p>' + D.config.portones.map(p => '<button type="button" class="btn big' + (porton() === p ? ' primary' : '') + '" data-a="fijar-porton" data-p="' + h(p) + '">🚧 ' + h(p) + '</button>').join('') + '</div>');
+};
+ACC['fijar-porton'] = el => { cfg.porton = el.dataset.p; guardarCfg(); cerrarModal(); pintarCabecera(); const v = vistaActual(); if (v && v.nombre === 'porton') pintar(); };
+document.addEventListener('click', e => { const el = e.target.closest('[data-a]'); if (!el || el.disabled) return; const fn = ACC[el.dataset.a]; if (fn) { if (el.tagName !== 'INPUT') e.preventDefault(); fn(el, e); } });
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[role="button"][data-a]')) { e.preventDefault(); e.target.click(); } });
+document.addEventListener('input', e => { const el = e.target.closest('[data-i]'); if (!el) return; const fn = INP[el.dataset.i]; if (fn) fn(el, e); });
+document.addEventListener('submit', e => { const f = e.target.closest('form[data-s]'); if (!f) return; e.preventDefault(); const fn = ACC[f.dataset.s]; if (fn) fn(f, e); });
+
+/* ---------- reloj: tiempos que corren y alertas de "de paso" ---------- */
+const avisados = new Set(ls.get('por.avisados', []));
+function revisarAlertas() {
+  if (!ses) return; const al = adentro().filter(enAlerta); let nuevos = 0;
+  al.forEach(m => { if (!avisados.has(m.id)) { avisados.add(m.id); nuevos++; toast('⚠ ' + (m.chapa ? fmtChapa(m.chapa) : 'Sin chapa') + ' entró de paso y lleva más de ' + D.params.limite_paso_min + ' min adentro', 7000); } });
+  if (nuevos) { sonar(); ls.set('por.avisados', Array.from(avisados).slice(-300)); pintarNav(); const v = vistaActual(); const def = v && VISTAS[v.nombre]; if (def && def.alCambiar) def.alCambiar(v.args || {}); }
+}
+const hastaTxt = hasta => { const f = hasta - ahora(); return f > 0 ? 'le quedan ' + fmtDur(f) : 'pasó el límite hace ' + fmtDur(-f); };
+function tictac() {
+  const t = ahora();
+  $$('[data-t0]').forEach(el => { const t0 = Number(el.dataset.t0); if (!t0) return; const ms = t - t0; el.textContent = fmtDur(ms, el.dataset.largo === '1'); const lim = Number(el.dataset.lim); if (lim) { const tarde = ms > lim; const caja = el.closest('.reloj, .mov'); if (caja) caja.classList.toggle(caja.classList.contains('reloj') ? 'tarde' : 'alerta', tarde); } });
+  $$('[data-hasta]').forEach(el => { el.textContent = hastaTxt(Number(el.dataset.hasta)); });
+}
+setInterval(() => { tictac(); }, 1000);
+setInterval(revisarAlertas, 15000);
+setInterval(() => { if (document.visibilityState === 'visible') { sincronizar(); enviarCola(); } }, 45000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sincronizar(); enviarCola(); buscarActualizacion(); } });
+
+/* ---------- sesión ---------- */
+function sesionVencida(msg) { ses = null; ls.del('por.ses'); D = D_VACIO(); ls.del('por.datos'); serieDatos++; raiz('ingreso', { error: msg || 'La sesión terminó' }); }
+async function entrarCon(token) {
+  const t = String(token || '').trim(); if (t.replace(/[^A-Za-z0-9]/g, '').length < 10) throw new Error('Escriba el código de acceso completo');
+  const previo = ses; ses = { token: t, usuario: { nombre: '', rol: '' } };
+  let r; try { r = await api({ accion: 'entrar' }, { timeout: 40000, sinCorte: true }); } catch (e) { ses = previo; throw new Error('No hay conexión con el servidor: ' + e.message); }
+  if (!r || !r.ok) { ses = previo; throw new Error((r && r.error) || 'No se pudo entrar'); }
+  ses = { token: t, usuario: r.usuario }; ls.set('por.ses', ses); D = D_VACIO(); aplicarEstado(r);
+  if (r.usuario.porton && !cfg.porton) { cfg.porton = r.usuario.porton; guardarCfg(); }
+}
+function tabInicial() { return esPortero() ? 'porton' : 'adentro'; }
+
+/* ================= ingreso ================= */
+VISTAS.ingreso = {
+  html: a => '<div class="stack loose" style="padding-top:7vh">' +
+    '<div class="center stack tight"><img src="icono-192.png" alt="" width="84" height="84" style="margin:0 auto;border-radius:20px"><h1 style="font-size:32px">Portería</h1><p class="muted">Portones Arroyito y Azotey<br>Ypoti · Itavera · Guayevi</p></div>' +
+    '<form data-s="entrar" class="stack">' +
+    (cfg.endpoint ? '' : '<label class="f"><span>Dirección del servidor</span><input type="text" id="srv" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"><span class="hint">Solo hace falta la primera vez, mientras el app no la trae configurada.</span></label>') +
+    '<label class="f"><span>Código de acceso</span><input type="text" id="tok" class="chapa" style="font-size:21px" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX" aria-describedby="tok-ayuda"></label>' +
+    '<p class="hint" id="tok-ayuda">Es personal y sirve de usuario y contraseña. Se lo entrega el administrador; no lo comparta.</p>' +
+    '<div id="ing-error" role="alert">' + (a.error ? '<div class="card bad"><div class="aviso">' + h(a.error) + '</div></div>' : '') + '</div>' +
+    '<button type="submit" class="btn primary big" id="ing-btn">Entrar</button>' +
+    '</form><p class="center small muted">Versión ' + APP_VERSION + '</p></div>',
+  listo: () => { const t = $('#tok'); if (t && cfg.endpoint) t.focus(); }
+};
+ACC.entrar = async () => {
+  const btn = $('#ing-btn'), err = $('#ing-error'); err.innerHTML = '';
+  const srv = $('#srv'); if (srv) { const u = srv.value.trim(); if (!/^https:\/\/\S+$/.test(u)) { err.innerHTML = '<div class="card bad"><div class="aviso">La dirección del servidor tiene que empezar con https://</div></div>'; return; } cfg.endpoint = u; cfg.endpoint_manual = true; guardarCfg(); }
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Entrando…';
+  try { await entrarCon($('#tok').value); await cargarCola(); irAlInicio(); }
+  catch (e) { err.innerHTML = '<div class="card bad"><div class="aviso">' + h(e.message) + '</div></div>'; btn.disabled = false; btn.textContent = 'Entrar'; }
+};
+let enlacePendiente = '';
+function irAlInicio() { raiz(tabInicial()); if (enlacePendiente) { const id = enlacePendiente; enlacePendiente = ''; ir('detalle', { id: id }); } if (esPortero() && !porton()) ACC['elegir-porton'](); }
+
+/* ================= portón (pantalla del portero) ================= */
+let fotoPorton = null;   // foto sacada en esta pantalla para leer la chapa: sigue a la entrada si corresponde
+let patronT = null, ultimoPatron = { chapa: '', t: 0 };
+const tarjetaMov = (m, opc) => {
+  opc = opc || {}; const al = enAlerta(m); const t = TIPO[m.tipo] || TIPO.otro; const dest = m.patron === 'si' ? 'Patrón' : m.destino || '';
+  const lim = m.patron === 'si' ? 0 : m.destino === PASO() ? limiteMs() : 0;
+  const tiempo = m.estado === 'adentro' ? '<span class="tiempo" data-t0="' + m.entrada_ms + '"' + (lim ? ' data-lim="' + lim + '"' : '') + '>' + fmtDur(ahora() - m.entrada_ms) + '</span>' : '<span class="tiempo muted">' + (m.estado === 'anulado' ? 'anulado' : m.salida_ms && m.entrada_ms ? fmtMin((m.salida_ms - m.entrada_ms) / 60000) : m.salida_ms ? 'salió ' + fmtHora(m.salida_ms) : '') + '</span>';
+  const alertas = String(m.alertas || '').split(',').filter(Boolean).filter(x => x !== 'paso_demora' || !al);
+  return '<div class="card mov tap ' + claseDestino(m) + (al ? ' alerta' : '') + (m._pend ? ' pend' : '') + '" data-a="' + (opc.accion || 'abrir-mov') + '" data-id="' + h(m.id) + '" role="button" tabindex="0">' +
+    '<div class="mini"' + (m.mini ? ' style="background-image:url(' + h(m.mini) + ')"' : '') + ' aria-hidden="true">' + (m.mini ? '' : t.ico) + '</div><div class="cuerpo">' +
+    '<div class="l1">' + (m.chapa ? '<span class="placa">' + h(fmtChapa(m.chapa)) + '</span>' : '<span class="placa sin">' + h(t.txt) + ' sin chapa</span>') + tiempo + '</div>' +
+    '<div class="l2">' + (dest ? '<span class="tag fill ' + claseDestino(m) + '">' + h(dest) + '</span>' : '') + '<span class="tx">' + h([m.conductor_nombre, m.patron === 'si' || m.motivo === dest ? '' : m.motivo, m.descripcion].filter(Boolean).join(' · ') || t.txt) + '</span></div>' +
+    '<div class="l3">' + (m.personas ? '<span>👤 ' + h(m.personas) + '</span>' : '') + (m.carga === 'si' ? '<span>📦 con carga</span>' : '') + '<span>' + (m.entrada_ms ? '🚧 ' + h(m.entrada_porton || '') + ' ' + fmtFechaHora(m.entrada_ms) : 'sin entrada registrada') + '</span>' +
+    (al ? '<span class="tag bad">De paso con demora</span>' : '') + alertas.map(x => '<span class="tag ' + (x === 'sin_documento' || x === 'entrada_repetida' ? 'warn' : 'bad') + '">' + h(ALERTA_TXT[x] || x) + '</span>').join('') + (m._pend ? '<span class="tag warn">Sin enviar</span>' : '') + (opc.pie || '') + '</div></div></div>';
+};
+function bannerAlertas() { const al = adentro().filter(enAlerta); if (!al.length) return ''; return '<button type="button" class="card bad tap" style="text-align:left;width:100%;font:inherit;color:inherit" data-a="ver-alertas"><div class="aviso"><span><b>' + (al.length === 1 ? 'Un vehículo de paso pasó' : al.length + ' vehículos de paso pasaron') + ' los ' + D.params.limite_paso_min + ' minutos.</b><br><span class="small">' + al.map(m => m.chapa ? fmtChapa(m.chapa) : 'sin chapa').join(' · ') + ' — tocar para ver</span></span></div></button>'; }
+ACC['ver-alertas'] = () => raiz('adentro', { filtro: 'alerta' });
+function sugerencias(c) {
+  if (c.length < 2) return '';
+  const lista = chapaLista(c); let out = '';
+  if (lista && lista.tipo === 'patron') out += '<div class="card ok"><b>Chapa de patrón' + (lista.titular ? ' · ' + h(lista.titular) : '') + '.</b> Pasa sin verificación.</div>';
+  const hay = adentro().filter(m => m.chapa && m.chapa.indexOf(c) >= 0).slice(0, 5);
+  if (hay.length) out += '<h3>Está adentro: tocar para registrar la salida</h3>' + hay.map(m => tarjetaMov(m, { accion: 'abrir-salida' })).join('');
+  else if (c.length >= 5 && !(lista && lista.tipo === 'patron')) out += '<p class="hint">No figura adentro: al continuar se registra una <b>entrada</b>.</p>';
+  return out;
+}
+const ultimosPorton = () => { const p = porton(); const f = vivo().filter(m => m.entrada_porton === p || m.salida_porton === p).sort((a, b) => Math.max(b.entrada_ms || 0, b.salida_ms || 0) - Math.max(a.entrada_ms || 0, a.salida_ms || 0)).slice(0, 6); return f.length ? f.map(m => tarjetaMov(m)).join('') : '<p class="hint">Todavía no hay movimientos en las últimas 24 horas.</p>'; };
+VISTAS.porton = {
+  html: () => {
+    if (!esPortero()) return '<div class="card">Esta pantalla es del portero de guardia.</div>';
+    return '<div class="stack">' + '<div id="pb-alertas">' + bannerAlertas() + '</div>' +
+      '<label class="f"><span>Chapa del vehículo</span><input type="text" id="pc" class="chapa" data-i="pchapa" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="AAAA 123"></label>' +
+      '<div id="pb-ia" role="status"></div><div id="pb-sug" class="stack tight"></div>' +
+      '<button type="button" class="btn primary big" data-a="p-continuar" id="pb-cont">Continuar</button>' +
+      '<button type="button" class="btn" data-a="p-foto">📷 Leer la chapa con una foto</button>' +
+      '<div class="row nw"><button type="button" class="btn stackb" data-a="p-sin-entrada">Entra sin chapa<span class="sub">bicicleta, a pie, moto</span></button><button type="button" class="btn stackb" data-a="p-sin-salida">Sale sin chapa<span class="sub">elegir de la lista</span></button></div>' +
+      '<h3 style="margin-top:8px">Últimos movimientos en ' + h(porton() || 'este portón') + '</h3><div id="pb-ult" class="stack tight">' + ultimosPorton() + '</div></div>';
+  },
+  listo: () => { const i = $('#pc'); if (i) i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ACC['p-continuar'](); } }); },
+  alCambiar: () => { const a = $('#pb-alertas'); if (a) a.innerHTML = bannerAlertas(); const u = $('#pb-ult'); if (u) u.innerHTML = ultimosPorton(); const i = $('#pc'), s = $('#pb-sug'); if (i && s) s.innerHTML = sugerencias(normChapa(i.value)); }
+};
+INP.pchapa = el => {
+  const c = normChapa(el.value); $('#pb-sug').innerHTML = sugerencias(c); $('#pb-ia').innerHTML = ''; clearTimeout(patronT);
+  // Chapa de patrón escrita completa: pasa sola, sin tocar nada más.
+  const lista = chapaLista(c); if (lista && lista.tipo === 'patron') patronT = setTimeout(() => { if (normChapa(($('#pc') || {}).value) === c) pasoPatron(c); }, 700);
+};
+ACC['p-continuar'] = async () => { const i = $('#pc'); const c = normChapa(i.value); if (c.length < 3) { toast('Escriba la chapa o saque una foto'); i.focus(); return; } clearTimeout(patronT); await resolver(c); };
+ACC['abrir-salida'] = el => ir('salida', { id: el.dataset.id });
+ACC['p-sin-entrada'] = () => { if (!exigirPorton()) return; ir('entrada', { sinChapa: true }); };
+ACC['p-sin-salida'] = () => ir('sinchapa');
+function exigirPorton() { if (porton()) return true; ACC['elegir-porton'](); return false; }
+async function resolver(c) {
+  if (!exigirPorton()) return;
+  const btn = $('#pb-cont'); if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Buscando…'; }
+  // Antes de decidir, se pide lo último al servidor (puede haber entrado por el otro portón hace un momento).
+  if (navigator.onLine && Date.now() - (D.ultSync || 0) > 6000) await sincronizar(false, 5000);
+  if (btn) { btn.disabled = false; btn.textContent = 'Continuar'; }
+  const lista = chapaLista(c); if (lista && lista.tipo === 'patron') return pasoPatron(c);
+  const m = abiertoPorChapa(c); if (m) return ir('salida', { id: m.id });
+  const foto = fotoPorton; fotoPorton = null;
+  ir('entrada', { chapa: c, foto: foto });
+}
+ACC['p-foto'] = async () => {
+  if (!exigirPorton()) return; const d = await sacarFoto(); if (!d) return;
+  const st = $('#pb-ia'); const movId = nuevoId('m'); fotoPorton = { data: d, movId: movId, id: '', lectura: null, chapa: '' };
+  if (!navigator.onLine) { if (st) st.innerHTML = '<div class="card warn">Sin señal: no se puede leer la chapa. Escríbala; la foto queda guardada para la entrada.</div>'; return; }
+  if (st) st.innerHTML = '<div class="card flat"><span class="spin"></span> Leyendo la chapa en la foto…</div>';
+  let r = null; try { r = await api({ accion: 'ia_foto', clase: 'vehiculo', mov_id: movId, imagen: d }, { timeout: 45000 }); } catch (e) {}
+  if (!fotoPorton || fotoPorton.movId !== movId) return;
+  if (r && r.ok) { fotoPorton.id = r.foto; fotoGuardar(r.foto, d); fotoPorton.lectura = r.lectura; }
+  const i = $('#pc'), st2 = $('#pb-ia'); if (!i || !st2) return;
+  const ch = r && r.lectura && r.lectura.chapa;
+  if (ch) { fotoPorton.chapa = ch; i.value = fmtChapa(ch); $('#pb-sug').innerHTML = sugerencias(ch); st2.innerHTML = '<div class="card ok"><b>La IA leyó ' + h(fmtChapa(ch)) + '</b>' + (r.lectura.confianza === 'baja' ? ' (con poca seguridad)' : '') + '. Compare con la chapa real, corrija si hace falta y toque Continuar.</div>'; }
+  else st2.innerHTML = '<div class="card warn">' + (r && r.ok && !r.ia ? 'La lectura automática no está activada en el servidor.' : 'No se pudo leer la chapa en la foto.') + ' Escríbala a mano; la foto queda guardada para la entrada.</div>';
+};
+
+/* ---------- patrón ---------- */
+async function pasoPatron(c) {
+  if (!exigirPorton()) return; clearTimeout(patronT);
+  if (ultimoPatron.chapa === c && Date.now() - ultimoPatron.t < 30000) return; ultimoPatron = { chapa: c, t: Date.now() };
+  const lista = chapaLista(c) || {}; const pid = nuevoId('p'); const sentido = abiertoPorChapa(c) ? 'salida' : 'entrada';
+  const args = { tipo: 'patron', chapa: c, sentido: sentido, pid: pid, titular: lista.titular || '', hora: ahora(), movId: '' };
+  alEnviar[pid] = r => { args.sentido = r.sentido || args.sentido; args.movId = r.mov_id || ''; const v = vistaActual(); if (v && v.nombre === 'ok' && v.args === args) pintar(true); };
+  await encolar('patron', { pid: pid, chapa: c, porton: porton(), hora_tel_ms: Date.now() }, pid);
+  fotoPorton = null; ir('ok', args);
+}
+ACC['patron-corregir'] = async el => {
+  const v = vistaActual(); const a = v && v.args; if (!a || !a.movId) { toast('Todavía no se envió: espere la señal para corregir'); return; }
+  el.disabled = true; try { const r = await pedir({ accion: 'patron_corregir', id: a.movId, sentido: el.dataset.s, porton: porton() }); aplicarEstado(r); a.sentido = r.sentido; a.movId = r.mov_id; a.corregido = true; pintar(true); } catch (e) { toast(e.message); el.disabled = false; }
+};
+
+/* ================= confirmación: abrir el portón ================= */
+VISTAS.ok = {
+  html: a => {
+    let cuerpo = '';
+    if (a.tipo === 'patron') cuerpo = '<div class="gran">PATRÓN<br>ABRIR EL PORTÓN</div><div><span class="placa xl">' + h(fmtChapa(a.chapa)) + '</span></div>' + (a.titular ? '<div>' + h(a.titular) + '</div>' : '') +
+      '<div class="muted">' + (a.sentido === 'salida' ? 'Salida' : 'Entrada') + ' registrada · ' + fmtHora(a.hora) + ' · ' + h(porton()) + '</div>';
+    else cuerpo = '<div class="gran">' + (a.tipo === 'salida' ? 'SALIDA' : 'ENTRADA') + ' REGISTRADA<br>ABRIR EL PORTÓN</div><div>' + (a.chapa ? '<span class="placa xl">' + h(fmtChapa(a.chapa)) + '</span>' : '<span class="placa sin">Sin chapa</span>') + '</div>' + (a.lineas || []).map(l => '<div>' + l + '</div>').join('');
+    return '<div class="stack"><div class="okscreen' + (a.cuidado ? ' cuidado' : '') + '" role="status"><div class="ico" aria-hidden="true">' + (a.cuidado ? '!' : '✓') + '</div>' + cuerpo + '</div>' +
+      (a.avisos && a.avisos.length ? '<div class="card bad stack tight">' + a.avisos.map(x => '<div class="aviso">' + x + '</div>').join('') + '</div>' : '') +
+      '<button type="button" class="btn primary big" data-a="ok-listo">Listo</button>' +
+      (a.tipo === 'patron' ? '<p class="center"><button type="button" class="linkbtn" data-a="patron-corregir" data-s="' + (a.sentido === 'salida' ? 'entrada' : 'salida') + '">' + (a.corregido ? 'Corregido. ¿Volver a cambiar? ' : '') + 'En realidad estaba ' + (a.sentido === 'salida' ? 'ENTRANDO' : 'SALIENDO') + '</button></p>' : '') + '</div>';
+  },
+  listo: a => { clearTimeout(VISTAS.ok.t); if (a.tipo === 'patron') VISTAS.ok.t = setTimeout(() => { const v = vistaActual(); if (v && v.nombre === 'ok' && v.args === a) raiz('porton'); }, 25000); }
+};
+ACC['ok-listo'] = () => raiz(tabInicial());
+
+/* ================= entrada ================= */
+let F = null;
+function nuevaF(a) {
+  const f = { id: nuevoId('m'), chapa: a.chapa || '', sinChapa: !!a.sinChapa, tipo: '', destino: '', motivo: '', motivo_detalle: '', conductor_nombre: '', conductor_ci: '', sin_documento: false, otras: 0, carga: null, carga_detalle: '', fotos: { vehiculo: null, ci: null, carga: null }, chapa_ia: '', ci_ia: '', descripcion: '', mini: '', hist: null, lista: null, conocido: false, iaPers: null, vence: '', tocado: false };
+  if (a.foto && a.foto.data) { f.id = a.foto.movId; f.fotos.vehiculo = { data: a.foto.data, id: a.foto.id || '', estado: 'ok', ia: !!a.foto.lectura }; if (a.foto.lectura) aplicarLecturaVehiculo(f, a.foto.lectura); achicar(a.foto.data, 150, .5).then(m => { f.mini = m; }); }
+  return f;
+}
+function aplicarLecturaVehiculo(f, l) { f.chapa_ia = l.chapa || ''; if (l.chapa && !f.chapa && !f.sinChapa) f.chapa = l.chapa; if (l.tipo && !f.tipo) f.tipo = l.tipo; if (l.descripcion) f.descripcion = l.descripcion; f.iaPers = l.personas_visibles; if ((f.tipo === 'bicicleta' || f.tipo === 'a_pie') && !f.chapa) f.sinChapa = true; }
+const titulo = s => String(s || '').toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+const BL = {
+  hist: () => {
+    let out = ''; const ab = F.chapa && !F.sinChapa ? abiertoPorChapa(F.chapa) : null;
+    if (ab) out += '<div class="card warn stack tight"><div class="aviso">Esta chapa ya figura <b>adentro</b> desde ' + fmtFechaHora(ab.entrada_ms) + '. Si está saliendo, registre la salida.</div><button type="button" class="btn small" data-a="abrir-salida" data-id="' + h(ab.id) + '">Ir a la salida</button></div>';
+    if (F.lista && F.lista.tipo === 'observado') out += '<div class="card bad"><div class="aviso"><span><b>Chapa en observación.</b> ' + h(F.lista.nota || 'Avise antes de dejar pasar.') + '</span></div></div>';
+    const x = F.hist; if (x && x.visitas) out += '<div class="card flat stack tight"><div class="aviso info"><span><b>Ya vino ' + x.visitas + (x.visitas === 1 ? ' vez' : ' veces') + '.</b> Última: ' + h(String(x.ultima_entrada || '').slice(0, 10).split('-').reverse().join('/')) + (x.ultimo_destino ? ', a ' + h(x.ultimo_destino) : '') + (x.ultimo_motivo ? ' (' + h(x.ultimo_motivo) + ')' : '') + (x.ultimo_conductor ? '. Conductor: ' + h(x.ultimo_conductor) : '') + '.</span></div>' + (x.ultimo_conductor && !F.conocido ? '<button type="button" class="btn small" data-a="f-usar-hist">Es el mismo conductor: usar sus datos</button>' : '') + '</div>';
+    else if (x && !x.visitas && F.chapa.length >= 5) out += '<p class="hint">Primera vez que se registra esta chapa.</p>';
+    return '<div id="blk-hist" class="stack tight">' + out + '</div>';
+  },
+  foto: (clase, tituloTxt, ayuda) => {
+    const f = F.fotos[clase]; let estado = '';
+    if (f && f.estado === 'leyendo') estado = '<span class="spin"></span> Leyendo la foto…';
+    else if (f && clase === 'vehiculo') estado = F.chapa_ia ? 'La IA leyó <b class="mono">' + h(fmtChapa(F.chapa_ia)) + '</b>' + (F.descripcion ? ' · ' + h(F.descripcion) : '') + '. Verifique la chapa.' : f.ia ? 'No se pudo leer la chapa: escríbala.' : 'Foto guardada. Escriba la chapa.';
+    else if (f && clase === 'ci') estado = F.ci_ia ? 'Datos leídos de la foto. <b>Verifique que estén bien.</b>' : f.ia ? 'No se pudieron leer los datos: escríbalos.' : 'Foto guardada. Escriba los datos.';
+    else if (f) estado = 'Foto guardada.';
+    return '<div id="blk-foto-' + clase + '" class="stack tight"><span class="lbl">' + tituloTxt + '</span><div class="foto"><div class="img" role="button" tabindex="0" aria-label="' + (f ? 'Ver la foto' : 'Sacar la foto') + '" data-a="' + (f ? 'ver-foto' : 'f-foto') + '" data-clase="' + clase + '"' + (f ? ' data-src="' + h(f.data) + '" style="background-image:url(' + h(f.data) + ')"' : '') + '>' + (f ? '' : '📷') + '</div><div class="info stack tight"><button type="button" class="btn ' + (f ? '' : 'primary') + '" data-a="f-foto" data-clase="' + clase + '">📷 ' + (f ? 'Repetir la foto' : 'Sacar la foto') + '</button><span class="hint" role="status">' + (estado || ayuda) + '</span></div></div></div>';
+  },
+  chapa: () => {
+    const sin = F.sinChapa; const dif = F.chapa_ia && F.chapa && !sin && F.chapa_ia !== F.chapa;
+    return '<div id="blk-chapa" class="stack tight">' + (sin ? '' : '<label class="f"><span>Chapa</span><input type="text" id="f-chapa" class="chapa" data-i="f-chapa" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="AAAA 123" value="' + h(fmtChapa(F.chapa)) + '"></label>') +
+      (dif ? '<div class="card warn"><div class="aviso"><span>La IA leyó <b class="mono">' + h(fmtChapa(F.chapa_ia)) + '</b> y está escrito <b class="mono">' + h(fmtChapa(F.chapa)) + '</b>. Mire la chapa real. <button type="button" class="linkbtn" data-a="f-usar-ia">Usar ' + h(fmtChapa(F.chapa_ia)) + '</button></span></div></div>' : '') +
+      '<label class="check"><input type="checkbox" data-a="f-sinchapa"' + (sin ? ' checked' : '') + '> No tiene chapa (bicicleta, a pie, moto sin chapa)</label></div>';
+  },
+  tipo: () => '<div id="blk-tipo" class="stack tight"><span class="lbl">Tipo</span><div class="chips">' + TIPOS.map(t => '<button type="button" class="chip' + (F.tipo === t[0] ? ' on' : '') + '" aria-pressed="' + (F.tipo === t[0]) + '" data-a="f-tipo" data-v="' + t[0] + '"><span aria-hidden="true">' + t[2] + '</span> ' + t[1] + '</button>').join('') + '</div></div>',
+  destino: () => '<div id="blk-destino" class="stack tight"><span class="lbl">¿A dónde va?</span><div class="destinos">' + D.config.estancias.concat([PASO()]).map(d => '<button type="button" class="dest ' + (d === PASO() ? 'd-paso' : 'd-' + d) + (F.destino === d ? ' on' : '') + '" aria-pressed="' + (F.destino === d) + '" data-a="f-destino" data-v="' + h(d) + '">' + (d === PASO() ? 'Solo de paso' : h(d)) + '</button>').join('') + '</div>' +
+    (F.destino === PASO() ? '<div class="card flat"><div class="aviso info">De paso: tiene <b>&nbsp;' + D.params.limite_paso_min + ' minutos&nbsp;</b> para salir por cualquiera de los dos portones. Si no sale, se avisa a todos.</div></div>' : '') + '</div>',
+  motivo: () => '<div id="blk-motivo" class="stack tight">' + (F.destino === PASO() ? '' : '<span class="lbl">Motivo</span><div class="chips">' + MOTIVOS.map(m => '<button type="button" class="chip' + (F.motivo === m ? ' on' : '') + '" aria-pressed="' + (F.motivo === m) + '" data-a="f-motivo" data-v="' + h(m) + '">' + h(m) + '</button>').join('') + '</div>') +
+    '<label class="f"><span>' + (F.destino === PASO() ? 'Hacia dónde va (opcional)' : 'Detalle: a quién busca o qué viene a hacer') + '</span><input type="text" data-i="f" data-k="motivo_detalle" maxlength="200" value="' + h(F.motivo_detalle) + '"></label></div>',
+  ci: () => '<div id="blk-ci" class="stack tight">' + (F.sin_documento ? '' : BL.foto('ci', 'Cédula del conductor', 'Foto del frente de la cédula: los datos se leen solos.')) +
+    (F.vence && F.vence < fmtDia(ahora()) ? '<div class="card warn"><div class="aviso">El documento figura vencido (' + h(F.vence.split('-').reverse().join('/')) + ').</div></div>' : '') +
+    (F.conocido ? '<p class="hint">Conductor ya registrado en la última visita: compruebe que sea la misma persona. La foto de la cédula es opcional.</p>' : '') +
+    '<div class="row"><label class="f"><span>Nº de cédula</span><input type="text" id="f-ci" inputmode="numeric" data-i="f" data-k="conductor_ci" maxlength="20" autocomplete="off" value="' + h(F.conductor_ci) + '"></label><label class="f" style="flex:2 1 200px"><span>Nombre y apellido</span><input type="text" id="f-nombre" data-i="f" data-k="conductor_nombre" maxlength="120" autocomplete="off" autocapitalize="words" value="' + h(F.conductor_nombre) + '"></label></div>' +
+    '<label class="check"><input type="checkbox" data-a="f-sindoc"' + (F.sin_documento ? ' checked' : '') + '> No presentó documento</label></div>',
+  personas: () => '<div id="blk-personas" class="stack tight"><span class="lbl">Otras personas, además del conductor</span><div class="stepper"><button type="button" data-a="f-menos" aria-label="Una persona menos">−</button><span class="n" aria-live="polite">' + F.otras + '</span><button type="button" data-a="f-mas" aria-label="Una persona más">+</button><span class="muted">Total: <b>' + (F.otras + 1) + '</b> ' + (F.otras ? 'personas' : 'persona') + '</span></div>' +
+    (F.iaPers !== null && F.iaPers !== undefined && F.iaPers !== F.otras + 1 ? '<p class="hint">En la foto se ' + (F.iaPers === 1 ? 've 1 persona' : 'ven ' + F.iaPers + ' personas') + ': cuente bien.</p>' : '') + '</div>',
+  carga: () => '<div id="blk-carga" class="stack tight"><span class="lbl">¿Lleva carga?</span><div class="chips"><button type="button" class="chip' + (F.carga === false ? ' on' : '') + '" aria-pressed="' + (F.carga === false) + '" data-a="f-carga" data-v="no">Sin carga</button><button type="button" class="chip' + (F.carga === true ? ' on' : '') + '" aria-pressed="' + (F.carga === true) + '" data-a="f-carga" data-v="si">📦 Con carga</button></div>' +
+    (F.carga === true ? '<label class="f"><span>Qué lleva</span><input type="text" data-i="f" data-k="carga_detalle" maxlength="200" value="' + h(F.carga_detalle) + '"></label>' + BL.foto('carga', 'Foto de la carga (opcional)', 'Sirve para comparar a la salida.') : '') + '</div>'
+};
+function rb(n) { const fa = $('#f-faltan'); if (fa) fa.innerHTML = ''; const el = $('#blk-' + n); if (!el) return; const html = n.indexOf('foto-') === 0 ? (n === 'foto-vehiculo' ? BL.foto('vehiculo', 'Foto del vehículo', 'Que se vean la chapa y las personas que van adentro.') : n === 'foto-ci' ? BL.foto('ci', 'Cédula del conductor', 'Foto del frente de la cédula: los datos se leen solos.') : BL.foto('carga', 'Foto de la carga (opcional)', 'Sirve para comparar a la salida.')) : BL[n](); el.outerHTML = html; }
+VISTAS.entrada = {
+  html: a => {
+    if (!F || a.nueva !== F.id) { F = nuevaF(a); a.nueva = F.id; }
+    return '<div class="stack loose"><div><button type="button" class="back" data-a="volver">← Cancelar</button><h2>Nueva entrada · ' + h(porton()) + '</h2></div>' +
+      BL.foto('vehiculo', 'Foto del vehículo', 'Que se vean la chapa y las personas que van adentro.') + BL.chapa() + BL.hist() + BL.tipo() + BL.destino() + BL.motivo() + BL.ci() + BL.personas() + BL.carga() +
+      '<div class="card flat small">Hora de entrada: <b class="mono">' + fmtHora(ahora()) + '</b> (se toma sola al registrar).</div>' +
+      '<div id="f-faltan" role="alert"></div><button type="button" class="btn primary big" data-a="f-registrar">Registrar la entrada</button>' +
+      (F.chapa ? '<p class="center"><button type="button" class="linkbtn" data-a="f-era-salida">Este vehículo está saliendo y no tenía entrada</button></p>' : '') + '</div>';
+  },
+  listo: () => { if (F.chapa && !F.hist) buscarHist(); },
+  alSalir: () => { if (F && F.tocado && !confirm('¿Descartar esta entrada sin registrarla?')) return false; F = null; return true; }
+};
+let histT = null;
+async function buscarHist() {
+  const c = F && !F.sinChapa ? F.chapa : ''; if (!F) return; F.lista = c ? chapaLista(c) : null;
+  if (c.length < 5 || !navigator.onLine) { F.hist = null; rb('hist'); return; }
+  try { const r = await api({ accion: 'vehiculo', chapa: c }, { timeout: 15000 }); if (!F || F.chapa !== c) return; if (r && r.ok) { F.hist = r.indice || { visitas: 0 }; if (r.lista) F.lista = r.lista; } } catch (e) {}
+  rb('hist');
+}
+INP['f-chapa'] = el => { F.chapa = normChapa(el.value); F.tocado = true; F.hist = null; F.conocido = false; clearTimeout(histT); histT = setTimeout(buscarHist, 700); };
+INP.f = el => { F[el.dataset.k] = el.value; F.tocado = true; const fa = $('#f-faltan'); if (fa && fa.firstChild) fa.innerHTML = ''; };
+ACC['f-usar-ia'] = () => { F.chapa = F.chapa_ia; rb('chapa'); buscarHist(); };
+ACC['f-sinchapa'] = el => { F.sinChapa = el.checked; F.tocado = true; if (F.sinChapa) { F.hist = null; F.lista = null; } rb('chapa'); rb('hist'); if (!F.sinChapa) buscarHist(); };
+ACC['f-tipo'] = el => { F.tipo = el.dataset.v; F.tocado = true; rb('tipo'); if ((F.tipo === 'bicicleta' || F.tipo === 'a_pie') && !F.chapa && !F.sinChapa) { F.sinChapa = true; rb('chapa'); } };
+ACC['f-destino'] = el => { F.destino = el.dataset.v; F.tocado = true; rb('destino'); rb('motivo'); };
+ACC['f-motivo'] = el => { F.motivo = el.dataset.v; F.tocado = true; rb('motivo'); };
+ACC['f-sindoc'] = el => { F.sin_documento = el.checked; F.tocado = true; rb('ci'); };
+ACC['f-mas'] = () => { F.otras = Math.min(99, F.otras + 1); F.tocado = true; rb('personas'); };
+ACC['f-menos'] = () => { F.otras = Math.max(0, F.otras - 1); F.tocado = true; rb('personas'); };
+ACC['f-carga'] = el => { F.carga = el.dataset.v === 'si'; F.tocado = true; rb('carga'); };
+ACC['f-usar-hist'] = () => { const x = F.hist; if (!x) return; F.conocido = true; F.tocado = true; if (!F.tipo && x.ultimo_tipo) F.tipo = x.ultimo_tipo; F.conductor_nombre = x.ultimo_conductor || F.conductor_nombre; F.conductor_ci = x.ultima_ci || F.conductor_ci; if (!F.descripcion) F.descripcion = x.ultima_descripcion || ''; rb('hist'); rb('tipo'); rb('ci'); toast('Datos de la última visita cargados: verifique que sea la misma persona'); };
+ACC['f-era-salida'] = () => { const c = F.chapa; F = null; reemplazar('salidasin', { chapa: c }); };
+ACC['f-foto'] = async el => {
+  const clase = el.dataset.clase; const d = await sacarFoto(); if (!d || !F) return; const f = F; f.tocado = true;
+  const foto = { data: d, id: '', estado: 'ok', ia: false, t: Date.now() }; f.fotos[clase] = foto;
+  if (clase === 'vehiculo') { f.chapa_ia = ''; f.iaPers = null; achicar(d, 150, .5).then(m => { f.mini = m; }); }
+  if (clase === 'ci') { f.ci_ia = ''; f.vence = ''; }
+  const repintar = () => { if (F !== f) return; if (clase === 'ci') rb('ci'); else rb('foto-' + clase); };
+  if (!navigator.onLine) { repintar(); if (clase !== 'carga') toast('Sin señal: escriba los datos; la foto se manda con el registro'); return; }
+  foto.estado = 'leyendo'; repintar();
+  let r = null; try { r = await api({ accion: 'ia_foto', clase: clase, mov_id: f.id, imagen: d }, { timeout: 45000 }); } catch (e) {}
+  if (f.fotos[clase] !== foto) return; foto.estado = 'ok';
+  if (r && r.ok) { foto.id = r.foto; foto.ia = !!r.ia; fotoGuardar(r.foto, d); const l = r.lectura;
+    if (l && clase === 'vehiculo') { aplicarLecturaVehiculo(f, l); if (F === f) { rb('chapa'); rb('tipo'); rb('personas'); buscarHist(); } }
+    if (l && clase === 'ci') { f.ci_ia = [l.numero, l.nombres, l.apellidos].filter(Boolean).join(' '); f.vence = l.vencimiento || ''; if (l.numero && (!f.conductor_ci || !f.conocido)) f.conductor_ci = l.numero; const nom = titulo([l.nombres, l.apellidos].filter(Boolean).join(' ')); if (nom && (!f.conductor_nombre || !f.conocido)) f.conductor_nombre = nom; } }
+  repintar();
+};
+ACC['f-registrar'] = async el => {
+  const f = F; const faltan = []; const paso = f.destino === PASO();
+  const leyendo = ['vehiculo', 'ci', 'carga'].some(k => f.fotos[k] && f.fotos[k].estado === 'leyendo' && Date.now() - f.fotos[k].t < 30000);
+  if (leyendo) { toast('Espere un momento: se está leyendo la foto'); return; }
+  if (!f.fotos.vehiculo) faltan.push(['foto-vehiculo', 'la foto del vehículo']);
+  if (!f.sinChapa && f.chapa.length < 5) faltan.push(['chapa', 'la chapa (o marcar que no tiene)']);
+  if (!f.tipo) faltan.push(['tipo', 'el tipo de vehículo']);
+  if (!f.destino) faltan.push(['destino', 'a dónde va']);
+  if (!paso && !f.motivo) faltan.push(['motivo', 'el motivo']);
+  if (!f.sin_documento) { if (!f.fotos.ci && !f.conocido) faltan.push(['ci', 'la foto de la cédula (o marcar que no presentó documento)']); if (!String(f.conductor_ci).trim()) faltan.push(['ci', 'el número de cédula']); if (!String(f.conductor_nombre).trim()) faltan.push(['ci', 'el nombre del conductor']); }
+  if (f.carga === null) faltan.push(['carga', 'si lleva carga o no']);
+  if (faltan.length) { $('#f-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(x => h(x[1])).join('; ') + '.</div>'; const b = $('#blk-' + faltan[0][0]); if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  if (!exigirPorton()) return; el.disabled = true;
+  const chapa = f.sinChapa ? '' : f.chapa; const hora = Date.now();
+  const mov = { id: f.id, tipo: f.tipo, chapa: chapa, destino: f.destino, motivo: paso ? 'De paso' : f.motivo, motivo_detalle: f.motivo_detalle.trim(), conductor_nombre: f.conductor_nombre.trim(), conductor_ci: String(f.conductor_ci).trim(), sin_documento: f.sin_documento, otras_personas: f.otras, carga: f.carga === true, carga_detalle: f.carga === true ? f.carga_detalle.trim() : '', porton: porton(), hora_tel_ms: hora, mini: f.mini || '', descripcion: f.descripcion, chapa_ia: f.chapa_ia, ci_ia: f.ci_ia, foto_vehiculo: '', foto_ci: '', foto_carga: '' };
+  const fotos = {}; ['vehiculo', 'ci', 'carga'].forEach(k => { const x = f.fotos[k]; if (!x || (k === 'carga' && f.carga !== true) || (k === 'ci' && f.sin_documento)) return; if (x.id) mov['foto_' + k] = x.id; else fotos[k] = x.data; });
+  await encolar('entrada', { mov: mov, fotos: fotos }, f.id); F = null;
+  const lineas = ['<span class="tag fill ' + (paso ? 'd-paso' : 'd-' + mov.destino) + '">' + (paso ? 'Solo de paso' : h(mov.destino)) + '</span>', (f.otras + 1) + (f.otras ? ' personas' : ' persona') + ' · ' + (mov.carga ? 'con carga' : 'sin carga')];
+  if (paso) lineas.push('Tiene hasta las <b class="mono">' + fmtHora(ahora() + limiteMs()) + '</b> para salir');
+  const avisos = []; if (f.lista && f.lista.tipo === 'observado') avisos.push('<span><b>Chapa en observación.</b> ' + h(f.lista.nota || '') + ' Se avisó a los directores.</span>');
+  if (!navigator.onLine) lineas.push('<span class="tag warn">Sin señal: se envía al volver la conexión</span>');
+  reemplazar('ok', { tipo: 'entrada', chapa: chapa, lineas: lineas, avisos: avisos, cuidado: avisos.length > 0 });
+};
+
+/* ================= salida ================= */
+let S = null;
+function avisosDe(m) {
+  const out = []; const ms = ahora() - m.entrada_ms; const al = String(m.alertas || '').split(',');
+  if (m.patron === 'si') return out;
+  if (m.destino === PASO() && ms > limiteMs()) out.push('<span><b>Entró solo de paso y lleva ' + fmtMin(ms / 60000) + '</b> (el límite es de ' + D.params.limite_paso_min + ' minutos). Pregunte dónde estuvo, verifique los documentos de todos y pida abrir el baúl.</span>');
+  if (m.destino !== PASO() && m.entrada_ms && ms > (D.params.horas_visita_larga || 12) * 3600000) out.push('<span>Lleva <b>' + fmtMin(ms / 60000) + '</b> adentro. Compruebe que el tiempo coincida con el motivo (' + h(m.motivo || 'sin motivo') + ').</span>');
+  if (al.indexOf('chapa_observada') >= 0) out.push('<span><b>Chapa en observación.</b> Revise con cuidado antes de abrir.</span>');
+  if (al.indexOf('sin_documento') >= 0) out.push('<span>Entró <b>sin presentar documento</b>.</span>');
+  if (al.indexOf('entrada_repetida') >= 0) out.push('<span>Al entrar ya figuraba adentro: había una salida anterior sin registrar.</span>');
+  return out;
+}
+function fichaMov(m, conFotos) {
+  const t = TIPO[m.tipo] || TIPO.otro; const filas = [];
+  if (m.patron === 'si') filas.push(['Destino', '<span class="tag fill d-patron">Patrón</span>']); else if (m.destino) filas.push(['Destino', '<span class="tag fill ' + claseDestino(m) + '">' + h(m.destino) + '</span>']);
+  if (m.motivo && m.patron !== 'si') filas.push(['Motivo', h(m.motivo) + (m.motivo_detalle ? ' · ' + h(m.motivo_detalle) : '')]);
+  filas.push(['Vehículo', h(t.txt) + (m.descripcion ? ' · ' + h(m.descripcion) : '')]);
+  if (m.personas) filas.push(['Entraron', '<b>' + h(m.personas) + (m.personas === '1' ? ' persona' : ' personas') + '</b>']);
+  if (m.conductor_nombre || m.conductor_ci) filas.push(['Conductor', h(m.conductor_nombre || 'sin nombre') + (m.conductor_ci ? ' · CI ' + h(m.conductor_ci) : '') + (m.sin_documento === 'si' ? ' · <span class="tag warn">sin documento</span>' : '')]);
+  else if (m.sin_documento === 'si') filas.push(['Conductor', '<span class="tag warn">no presentó documento</span>']);
+  if (m.carga) filas.push(['Carga', m.carga === 'si' ? '<b>Con carga</b>' + (m.carga_detalle ? ': ' + h(m.carga_detalle) : '') : 'Sin carga']);
+  if (m.entrada_ms) filas.push(['Entrada', fmtFechaHora(m.entrada_ms) + ' · ' + h(m.entrada_porton || '') + (m.entrada_por ? ' · ' + h(m.entrada_por) : '')]);
+  if (m.salida_ms) filas.push(['Salida', fmtFechaHora(m.salida_ms) + ' · ' + h(m.salida_porton || '') + (m.salida_por ? ' · ' + h(m.salida_por) : '')]);
+  if (m.salida_ms && m.personas_salida) filas.push(['Salieron', '<b>' + h(m.personas_salida) + (m.personas_salida === '1' ? ' persona' : ' personas') + '</b>' + (m.personas && m.personas_salida !== m.personas && m.patron !== 'si' ? ' <span class="tag bad">entraron ' + h(m.personas) + '</span>' : '')]);
+  if (m.minutos !== undefined && m.minutos !== '' && m.salida_ms && m.entrada_ms) filas.push(['Tiempo adentro', fmtMin(Number(m.minutos))]);
+  if (m.revisado) filas.push(['Revisado', h(String(m.revisado).split(',').map(x => x === 'baul' ? 'baúl o carga' : x).join(', '))]);
+  if (m.salida_obs) filas.push(['Observación', h(m.salida_obs)]);
+  if (m.estado === 'anulado') filas.push(['Anulado', h(m.anulado_por || '') + (m.anulado_motivo ? ': ' + h(m.anulado_motivo) : '')]);
+  let fotos = '';
+  if (conFotos) { const fs = [['foto_vehiculo', 'Vehículo'], ['foto_ci', 'Cédula'], ['foto_carga', 'Carga'], ['foto_salida', 'Salida']].filter(x => m[x[0]]);
+    const img = (x, i) => '<div><img class="fotogrande' + (i === 0 && m.mini ? '' : ' hidden') + '" alt="Foto: ' + x[1] + '" data-foto="' + h(m[x[0]]) + '" data-a="ver-foto"' + (i === 0 && m.mini ? ' src="' + h(m.mini) + '"' : '') + '>' + (i === 0 && m.mini ? '' : '<div class="fotoph">Cargando: ' + x[1].toLowerCase() + '…</div>') + '<p class="small muted center">' + x[1] + ' · tocar para ampliar</p></div>';
+    if (fs.length) fotos = '<div class="fotoprin">' + img(fs[0], 0) + '</div>' + (fs.length > 1 ? '<div class="fotos2">' + fs.slice(1).map((x, i) => img(x, i + 1)).join('') + '</div>' : '');
+    else if (m.mini) fotos = '<img class="fotogrande" alt="Foto del vehículo" src="' + h(m.mini) + '">' + (m._pend ? '<p class="small muted center">La foto completa se envía al volver la señal.</p>' : ''); }
+  return fotos + '<dl class="datos">' + filas.map(f => '<dt>' + f[0] + '</dt><dd>' + f[1] + '</dd>').join('') + '</dl>';
+}
+function cabeceraMov(m) { const t = TIPO[m.tipo] || TIPO.otro; return '<div class="center stack tight">' + (m.chapa ? '<div><span class="placa xl">' + h(fmtChapa(m.chapa)) + '</span></div>' : '<div><span class="placa sin" style="font-size:18px;padding:6px 14px">' + t.ico + ' ' + h(t.txt) + ' sin chapa</span></div>') + '</div>'; }
+function relojMov(m) {
+  if (!m.entrada_ms) return '<div class="reloj"><div class="t">Sin entrada registrada</div></div>';
+  const lim = m.patron === 'si' ? 0 : m.destino === PASO() ? limiteMs() : (D.params.horas_visita_larga || 12) * 3600000; const ms = ahora() - m.entrada_ms;
+  return '<div class="reloj' + (lim && ms > lim ? ' tarde' : '') + '"><div class="t" data-t0="' + m.entrada_ms + '" data-largo="1"' + (lim ? ' data-lim="' + lim + '"' : '') + '>' + fmtDur(ms, true) + '</div><div class="u">adentro · entró ' + fmtFechaHora(m.entrada_ms) + ' por ' + h(m.entrada_porton || '—') + (m.patron !== 'si' && m.destino === PASO() ? ' · <span data-hasta="' + (m.entrada_ms + limiteMs()) + '">' + hastaTxt(m.entrada_ms + limiteMs()) + '</span>' : '') + '</div></div>';
+}
+const bloqueSalida = () => {
+  const m = movPorId(S.id); const n = S.personas; const dif = m && n !== null && m.personas && String(n) !== String(m.personas) && m.patron !== 'si';
+  return '<div id="blk-sal" class="stack"><span class="lbl">¿Cuántas personas salen?</span><div class="stepper"><button type="button" data-a="s-menos" aria-label="Una persona menos">−</button><span class="n" aria-live="polite">' + (n === null ? '?' : n) + '</span><button type="button" data-a="s-mas" aria-label="Una persona más">+</button><span class="muted">' + (m && m.personas ? 'Entraron <b>' + h(m.personas) + '</b>' : '') + '</span></div>' +
+    (dif ? '<div class="card bad"><div class="aviso"><span><b>Entraron ' + h(m.personas) + ' y salen ' + n + '.</b> Verifique los documentos de todos, pida abrir el baúl y anote qué pasó.</span></div></div>' : '') + '</div>';
+};
+VISTAS.salida = {
+  html: a => {
+    const m = movPorId(a.id); if (!m) return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><div class="card">Ese registro ya no está en la base viva.</div></div>';
+    if (m.estado !== 'adentro') return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button>' + cabeceraMov(m) + '<div class="card ok">Ya tiene la salida registrada.</div>' + fichaMov(m, true) + '</div>';
+    if (!S || S.id !== m.id) S = { id: m.id, personas: null, obs: '', doc: false, baul: false };
+    const av = avisosDe(m);
+    return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button>' + cabeceraMov(m) + relojMov(m) +
+      (av.length ? '<div class="card bad stack tight">' + av.map(x => '<div class="aviso">' + x + '</div>').join('') + '</div>' : '') + fichaMov(m, true) +
+      (esPortero() ? '<h2 style="margin-top:6px">Registrar la salida · ' + h(porton()) + '</h2>' + bloqueSalida() +
+        '<label class="check"><input type="checkbox" data-a="s-check" data-k="doc"' + (S.doc ? ' checked' : '') + '> Verifiqué los documentos</label><label class="check"><input type="checkbox" data-a="s-check" data-k="baul"' + (S.baul ? ' checked' : '') + '> Revisé el baúl o la carga</label>' +
+        '<label class="f"><span>Observación (opcional)</span><textarea data-i="s-obs" maxlength="300">' + h(S.obs) + '</textarea></label>' +
+        '<div id="s-faltan" role="alert"></div><button type="button" class="btn primary big" data-a="s-registrar">Registrar la salida</button>' : '') + '</div>';
+  },
+  alCambiar: a => { const m = movPorId(a.id); if (!m || m.estado !== 'adentro') pintar(true); }
+};
+const pintarSal = () => { $('#blk-sal').outerHTML = bloqueSalida(); const f = $('#s-faltan'); if (f) f.innerHTML = ''; };
+ACC['s-mas'] = () => { S.personas = S.personas === null ? 1 : Math.min(99, S.personas + 1); pintarSal(); };
+ACC['s-menos'] = () => { S.personas = S.personas === null ? 0 : Math.max(0, S.personas - 1); pintarSal(); };
+ACC['s-check'] = el => { S[el.dataset.k] = el.checked; };
+INP['s-obs'] = el => { S.obs = el.value; };
+ACC['s-registrar'] = async el => {
+  const m = movPorId(S.id); if (!m) return volver();
+  if (S.personas === null) { $('#s-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> cuente cuántas personas salen.</div>'; $('#blk-sal').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  if (!exigirPorton()) return; el.disabled = true;
+  const sid = nuevoId('s'); const ms = ahora() - m.entrada_ms; const dif = m.patron !== 'si' && m.personas && String(S.personas) !== String(m.personas); const demora = m.patron !== 'si' && m.destino === PASO() && ms > limiteMs();
+  await encolar('salida', { sal_id: sid, id: m.id, chapa: m.chapa, personas_salida: S.personas, salida_obs: S.obs.trim(), revisado: [S.doc ? 'documentos' : '', S.baul ? 'baul' : ''].filter(Boolean), porton: porton(), hora_tel_ms: Date.now() }, sid);
+  const lineas = ['Estuvo <b>' + fmtMin(ms / 60000) + '</b> adentro', S.personas + (S.personas === 1 ? ' persona sale' : ' personas salen')]; const avisos = [];
+  if (dif) avisos.push('<span><b>Entraron ' + h(m.personas) + ' y salieron ' + S.personas + '.</b> Queda registrado y se avisa a los directores.</span>');
+  if (demora) avisos.push('<span>Entró de paso y superó el límite de ' + D.params.limite_paso_min + ' minutos.</span>');
+  if (!navigator.onLine) lineas.push('<span class="tag warn">Sin señal: se envía al volver la conexión</span>');
+  S = null; reemplazar('ok', { tipo: 'salida', chapa: m.chapa, lineas: lineas, avisos: avisos, cuidado: avisos.length > 0 });
+};
+VISTAS.sinchapa = {
+  html: () => { const l = adentro().filter(m => !m.chapa).sort((a, b) => b.entrada_ms - a.entrada_ms); return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Sale alguien sin chapa</h2><p class="hint">Toque a quien está saliendo. Si no está en la lista, es porque no se le registró la entrada.</p>' + (l.length ? l.map(m => tarjetaMov(m, { accion: 'abrir-salida' })).join('') : '<div class="card">No hay nadie adentro sin chapa.</div>') + '<button type="button" class="btn" data-a="ir-salidasin">No está en la lista: salida sin entrada</button></div>'; },
+  alCambiar: () => pintar(true)
+};
+ACC['ir-salidasin'] = () => ir('salidasin', {});
+let SS = null;
+const bloqueSS = () => '<div id="blk-ss" class="stack tight"><span class="lbl">¿Cuántas personas salen?</span><div class="stepper"><button type="button" data-a="ss-menos" aria-label="Una persona menos">−</button><span class="n" aria-live="polite">' + (SS.personas === null ? '?' : SS.personas) + '</span><button type="button" data-a="ss-mas" aria-label="Una persona más">+</button></div></div>';
+VISTAS.salidasin = {
+  html: a => { SS = { chapa: a.chapa || '', personas: null, obs: '', tipo: a.chapa ? 'auto' : 'a_pie' };
+    return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Salida sin entrada registrada</h2><div class="card warn"><div class="aviso">Este vehículo o persona no figura adentro. La salida queda marcada y se avisa a los directores. Verifique documentos y revise el baúl.</div></div>' +
+      '<label class="f"><span>Chapa (vacío si no tiene)</span><input type="text" class="chapa" data-i="ss-chapa" autocomplete="off" autocapitalize="characters" spellcheck="false" value="' + h(fmtChapa(SS.chapa)) + '"></label>' + bloqueSS() +
+      '<label class="f"><span>Quién es y qué explicó</span><textarea data-i="ss-obs" maxlength="300"></textarea></label><div id="ss-faltan" role="alert"></div><button type="button" class="btn primary big" data-a="ss-registrar">Registrar la salida</button></div>'; }
+};
+INP['ss-chapa'] = el => { SS.chapa = normChapa(el.value); }; INP['ss-obs'] = el => { SS.obs = el.value; };
+ACC['ss-mas'] = () => { SS.personas = SS.personas === null ? 1 : Math.min(99, SS.personas + 1); $('#blk-ss').outerHTML = bloqueSS(); };
+ACC['ss-menos'] = () => { SS.personas = SS.personas === null ? 0 : Math.max(0, SS.personas - 1); $('#blk-ss').outerHTML = bloqueSS(); };
+ACC['ss-registrar'] = async el => {
+  const faltan = []; if (SS.personas === null) faltan.push('cuántas personas salen'); if (!SS.chapa && !SS.obs.trim()) faltan.push('la chapa o una nota de quién sale');
+  if (faltan.length) { $('#ss-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.join('; ') + '.</div>'; return; }
+  const ab = abiertoPorChapa(SS.chapa); if (ab) { toast('Esa chapa sí figura adentro: abriendo su salida'); return reemplazar('salida', { id: ab.id }); }
+  if (!exigirPorton()) return; el.disabled = true; const sid = nuevoId('s');
+  await encolar('salida', { sal_id: sid, chapa: SS.chapa, sin_entrada: true, personas_salida: SS.personas, salida_obs: SS.obs.trim(), tipo: SS.chapa ? 'otro' : 'a_pie', porton: porton(), hora_tel_ms: Date.now() }, sid);
+  const c = SS.chapa; SS = null; reemplazar('ok', { tipo: 'salida', chapa: c, lineas: ['Salida sin entrada registrada'], avisos: ['<span>Queda marcada como <b>salida sin entrada</b> y se avisa a los directores.</span>'], cuidado: true });
+};
+
+/* ================= adentro: la base viva ================= */
+const AF = { dest: 'todos', motivo: '', q: '', salidos: false };
+ACC['abrir-mov'] = el => ir('detalle', { id: el.dataset.id });
+function filtrarVivo() {
+  const q = AF.q.trim().toUpperCase(), qc = normChapa(q);
+  return vivo().filter(m => {
+    if (AF.dest === 'alerta') { if (!enAlerta(m)) return false; }
+    else { if (AF.salidos ? m.estado !== 'salio' : m.estado !== 'adentro') return false;
+      if (AF.dest === 'patron') { if (m.patron !== 'si') return false; } else if (AF.dest !== 'todos' && (m.patron === 'si' || m.destino !== AF.dest)) return false; }
+    if (AF.motivo && m.motivo !== AF.motivo) return false;
+    if (q && !((qc && String(m.chapa || '').indexOf(qc) >= 0) || String(m.conductor_nombre || '').toUpperCase().indexOf(q) >= 0 || (qc && String(m.conductor_ci || '').indexOf(qc) >= 0))) return false;
+    return true;
+  }).sort((a, b) => AF.salidos && AF.dest !== 'alerta' ? (b.salida_ms || 0) - (a.salida_ms || 0) : (enAlerta(b) - enAlerta(a)) || (a.entrada_ms || 0) - (b.entrada_ms || 0));
+}
+function cuentaVivo() {
+  const a = adentro(), visitas = a.filter(m => m.patron !== 'si'); const pers = visitas.reduce((s, m) => s + (Number(m.personas) || 0), 0);
+  return '<div><b>' + visitas.length + '</b><span>Visitas</span></div><div><b>' + pers + '</b><span>Personas</span></div><div><b>' + visitas.filter(m => m.destino === PASO()).length + '</b><span>De paso</span></div><div class="' + (a.some(enAlerta) ? 'al' : '') + '"><b>' + a.filter(enAlerta).length + '</b><span>En alerta</span></div>';
+}
+function listaVivo() { const l = filtrarVivo(); return l.length ? l.map(m => tarjetaMov(m)).join('') : '<div class="card center muted">' + (AF.dest === 'alerta' ? 'No hay vehículos de paso con demora.' : AF.salidos ? 'Nadie salió en las últimas 24 horas con ese filtro.' : 'No hay nadie adentro con ese filtro.') + '</div>'; }
+const chipsDest = () => { const a = adentro(); const n = d => d === 'todos' ? a.length : d === 'patron' ? a.filter(m => m.patron === 'si').length : d === 'alerta' ? a.filter(enAlerta).length : a.filter(m => m.patron !== 'si' && m.destino === d).length;
+  return [['todos', 'Todos']].concat(D.config.estancias.map(e => [e, e]), [[PASO(), 'De paso'], ['patron', 'Patrón'], ['alerta', '⚠ Alerta']]).map(x => '<button type="button" class="chip sm' + (AF.dest === x[0] ? ' on' : '') + '" aria-pressed="' + (AF.dest === x[0]) + '" data-a="ad-dest" data-v="' + h(x[0]) + '">' + h(x[1]) + (AF.salidos && x[0] !== 'alerta' ? '' : ' · ' + n(x[0])) + '</button>').join(''); };
+VISTAS.adentro = {
+  html: a => {
+    if (a.filtro) { AF.dest = a.filtro; AF.salidos = false; a.filtro = ''; }
+    const motivos = Array.from(new Set(vivo().map(m => m.motivo).filter(Boolean))).sort();
+    return '<div class="stack"><div class="cuenta" id="ad-cuenta">' + cuentaVivo() + '</div><div class="chips" id="ad-chips">' + chipsDest() + '</div>' +
+      '<div class="row nw"><input type="search" data-i="ad-q" placeholder="Buscar chapa, nombre o cédula" aria-label="Buscar chapa, nombre o cédula" value="' + h(AF.q) + '"><select data-i="ad-motivo" aria-label="Motivo" style="flex:0 1 150px"><option value="">Todo motivo</option>' + motivos.map(m => '<option' + (AF.motivo === m ? ' selected' : '') + '>' + h(m) + '</option>').join('') + '</select></div>' +
+      '<div class="chips"><button type="button" class="chip sm' + (!AF.salidos ? ' on' : '') + '" aria-pressed="' + !AF.salidos + '" data-a="ad-salidos" data-v="0">Adentro ahora</button><button type="button" class="chip sm' + (AF.salidos ? ' on' : '') + '" aria-pressed="' + AF.salidos + '" data-a="ad-salidos" data-v="1">Salieron (últimas 24 h)</button></div>' +
+      '<div id="ad-lista" class="stack tight">' + listaVivo() + '</div><p class="small muted center" id="ad-pie">' + pieSync() + ' · <button type="button" class="linkbtn" data-a="ad-refrescar">Actualizar</button></p></div>';
+  },
+  alCambiar: () => { const c = $('#ad-cuenta'); if (!c) return; c.innerHTML = cuentaVivo(); $('#ad-chips').innerHTML = chipsDest(); $('#ad-lista').innerHTML = listaVivo(); const p = $('#ad-pie'); if (p) p.firstChild.textContent = pieSync() + ' · '; }
+};
+const pieSync = () => D.ultSync ? 'Actualizado ' + fmtHora(D.ultSync + (D.desfase || 0)) + (navigator.onLine ? '' : ' (sin señal)') : 'Sin datos del servidor todavía';
+ACC['ad-dest'] = el => { AF.dest = el.dataset.v; VISTAS.adentro.alCambiar(); };
+ACC['ad-salidos'] = el => { AF.salidos = el.dataset.v === '1'; if (AF.dest === 'alerta') AF.dest = 'todos'; pintar(true); };
+ACC['ad-refrescar'] = async () => { const ok = await sincronizar(true); toast(ok ? 'Actualizado' : 'No se pudo actualizar: sin conexión'); VISTAS.adentro.alCambiar(); };
+INP['ad-q'] = el => { AF.q = el.value; $('#ad-lista').innerHTML = listaVivo(); };
+INP['ad-motivo'] = el => { AF.motivo = el.value; $('#ad-lista').innerHTML = listaVivo(); };
+
+/* ================= detalle de un registro ================= */
+const DET = {}; // registros traídos del servidor (historial)
+VISTAS.detalle = {
+  html: a => {
+    const m = movPorId(a.id) || DET[a.id];
+    if (!m) return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><div class="card" id="det-carga"><span class="spin"></span> Buscando el registro…</div></div>';
+    const av = m.estado === 'adentro' ? avisosDe(m) : []; const al = String(m.alertas || '').split(',').filter(Boolean);
+    return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button>' + cabeceraMov(m) +
+      (m.estado === 'adentro' ? relojMov(m) : '<div class="card ' + (m.estado === 'anulado' ? 'bad' : 'flat') + ' center"><b>' + (m.estado === 'anulado' ? 'Registro anulado' : m.entrada_ms && m.salida_ms ? 'Estuvo ' + fmtMin((m.salida_ms - m.entrada_ms) / 60000) + ' adentro' : 'Salida sin entrada registrada') + '</b></div>') +
+      (al.length ? '<div class="chips">' + al.map(x => '<span class="tag ' + (x === 'sin_documento' || x === 'entrada_repetida' ? 'warn' : 'bad') + '">' + h(ALERTA_TXT[x] || x) + '</span>').join('') + '</div>' : '') +
+      (av.length ? '<div class="card bad stack tight">' + av.map(x => '<div class="aviso">' + x + '</div>').join('') + '</div>' : '') + fichaMov(m, true) +
+      (m._pend ? '<div class="card warn">Este registro todavía no se pudo enviar al servidor.</div>' : '') +
+      (esPortero() && m.estado === 'adentro' ? '<button type="button" class="btn primary big" data-a="abrir-salida" data-id="' + h(m.id) + '">Registrar la salida</button>' : '') +
+      (m.chapa ? '<button type="button" class="btn" data-a="ver-vehiculo" data-chapa="' + h(m.chapa) + '">Todas las visitas de ' + h(fmtChapa(m.chapa)) + '</button>' : '') +
+      (esAdmin() && !m._pend && m.estado !== 'anulado' ? '<div class="row nw">' + (m.estado === 'adentro' ? '<button type="button" class="btn" data-a="adm-cerrar" data-id="' + h(m.id) + '">Cerrar sin salida</button>' : '') + '<button type="button" class="btn danger" data-a="adm-anular" data-id="' + h(m.id) + '">Anular el registro</button></div>' : '') + '</div>';
+  },
+  listo: async a => { if (movPorId(a.id) || DET[a.id]) return; try { const r = await pedir({ accion: 'mov', id: a.id }); DET[a.id] = r.mov; const v = vistaActual(); if (v && v.nombre === 'detalle' && v.args === a) pintar(); } catch (e) { const c = $('#det-carga'); if (c) c.textContent = 'No se pudo abrir el registro: ' + e.message; } },
+  alCambiar: a => { if (movPorId(a.id)) pintar(true); }
+};
+ACC['ver-vehiculo'] = el => ir('vehiculo', { chapa: el.dataset.chapa });
+function pedirMotivo(tituloTxt, ayuda, boton, hacer) {
+  const m = modal('<form class="stack" data-s="motivo-ok"><h2>' + tituloTxt + '</h2><p class="hint">' + ayuda + '</p><label class="f"><span>Motivo</span><textarea id="mot" maxlength="200" required></textarea></label><div class="row nw"><button type="button" class="btn" data-a="cerrar-modal">Cancelar</button><button type="submit" class="btn primary">' + boton + '</button></div></form>');
+  ACC['motivo-ok'] = async () => { const t = $('#mot', m).value.trim(); if (!t) return; const b = $('button[type=submit]', m); b.disabled = true; try { await hacer(t); cerrarModal(); } catch (e) { toast(e.message); b.disabled = false; } };
+  $('#mot', m).focus();
+}
+ACC['adm-anular'] = el => pedirMotivo('Anular el registro', 'El registro deja de contar, pero queda guardado con quién lo anuló y por qué.', 'Anular', async t => { const r = await pedir({ accion: 'anular', id: el.dataset.id, motivo: t }); delete DET[el.dataset.id]; aplicarEstado(r); toast('Registro anulado'); volver(); });
+ACC['adm-cerrar'] = el => pedirMotivo('Cerrar sin salida', 'Para un vehículo que ya salió y al que no se le registró la salida. Queda marcado como cerrado por administración.', 'Cerrar', async t => { const r = await pedir({ accion: 'cerrar', id: el.dataset.id, motivo: t }); aplicarEstado(r); toast('Registro cerrado'); pintar(true); });
+
+/* ================= historial ================= */
+const HF = { desde: '', hasta: '', destino: '', alerta: '', porton: '', patron: 'no', q: '', filas: null, total: 0, mas: false, cargando: false, error: '' };
+const diaMenos = n => fmtDia(ahora() - n * 86400000);
+function resumenHist() {
+  if (HF.cargando && !HF.filas) return '<div class="card"><span class="spin"></span> Buscando…</div>';
+  if (HF.error) return '<div class="card bad"><div class="aviso">' + h(HF.error) + '</div></div>';
+  if (!HF.filas) return ''; const f = HF.filas;
+  if (!f.length) return '<div class="card center muted">No hay registros con ese filtro.</div>';
+  const pers = f.reduce((s, m) => s + (m.patron === 'si' ? 0 : Number(m.personas) || 0), 0), al = f.filter(m => m.alertas).length;
+  return '<p class="small muted">' + HF.total + (HF.total === 1 ? ' registro' : ' registros') + (HF.mas ? ' (se muestran ' + f.length + ')' : '') + ' · ' + pers + ' personas ingresaron · ' + al + ' con alerta</p>' +
+    f.map(m => { DET[m.id] = m; return tarjetaMov(m); }).join('') +
+    (HF.mas ? '<button type="button" class="btn" data-a="hi-mas">' + (HF.cargando ? '<span class="spin"></span> ' : '') + 'Cargar más</button>' : '') +
+    (esAdmin() ? '<button type="button" class="btn" data-a="hi-csv">Descargar esta lista (CSV)</button>' : '');
+}
+async function buscarHistorial(mas) {
+  if (HF.cargando) return; HF.cargando = true; HF.error = ''; if (!mas) HF.filas = null; const cont = $('#hi-res'); if (cont) cont.innerHTML = resumenHist();
+  try { const r = await pedir({ accion: 'historial', desde: HF.desde, hasta: HF.hasta, destino: HF.destino, alerta: HF.alerta, porton: HF.porton, patron: HF.patron, q: HF.q.trim(), limite: 100, saltar: mas ? HF.filas.length : 0 }, { timeout: 60000 });
+    HF.filas = mas ? HF.filas.concat(r.filas) : r.filas; HF.total = r.total; HF.mas = r.mas; }
+  catch (e) { HF.error = navigator.onLine ? e.message : 'Sin señal: el historial se consulta con conexión.'; }
+  HF.cargando = false; const c2 = $('#hi-res'); if (c2) { c2.innerHTML = resumenHist(); cargarFotos(c2); }
+}
+VISTAS.historial = {
+  html: () => {
+    if (!HF.desde) { HF.desde = HF.hasta = fmtDia(ahora()); }
+    const sel = (k, ops) => '<select data-i="hi" data-k="' + k + '" aria-label="' + ops[0][1] + '">' + ops.map(o => '<option value="' + h(o[0]) + '"' + (HF[k] === o[0] ? ' selected' : '') + '>' + h(o[1]) + '</option>').join('') + '</select>';
+    return '<div class="stack"><form class="stack tight" data-s="hi-buscar"><div class="chips"><button type="button" class="chip sm" data-a="hi-rango" data-d="0">Hoy</button><button type="button" class="chip sm" data-a="hi-rango" data-d="1">Desde ayer</button><button type="button" class="chip sm" data-a="hi-rango" data-d="6">7 días</button><button type="button" class="chip sm" data-a="hi-rango" data-d="29">30 días</button></div>' +
+      '<div class="row nw"><label class="f"><span>Desde</span><input type="date" data-i="hi" data-k="desde" value="' + h(HF.desde) + '"></label><label class="f"><span>Hasta</span><input type="date" data-i="hi" data-k="hasta" value="' + h(HF.hasta) + '"></label></div>' +
+      '<div class="row nw">' + sel('destino', [['', 'Todo destino']].concat(D.config.estancias.map(e => [e, e]), [[PASO(), 'De paso']])) + sel('porton', [['', 'Los dos portones']].concat(D.config.portones.map(p => [p, p]))) + '</div>' +
+      '<div class="row nw">' + sel('alerta', [['', 'Con y sin alerta'], ['cualquiera', 'Solo con alerta']].concat(Object.keys(ALERTA_TXT).map(k => [k, ALERTA_TXT[k]]))) + sel('patron', [['no', 'Sin los patrones'], ['', 'Todos'], ['si', 'Solo patrones']]) + '</div>' +
+      '<input type="search" data-i="hi" data-k="q" placeholder="Chapa, nombre o cédula" aria-label="Chapa, nombre o cédula" value="' + h(HF.q) + '"><button type="submit" class="btn primary">Buscar</button></form>' +
+      '<div id="hi-res" class="stack tight">' + resumenHist() + '</div></div>';
+  },
+  listo: () => { if (!HF.filas && !HF.cargando) buscarHistorial(false); }
+};
+INP.hi = el => { HF[el.dataset.k] = el.value; };
+ACC['hi-buscar'] = () => buscarHistorial(false);
+ACC['hi-mas'] = () => buscarHistorial(true);
+ACC['hi-rango'] = el => { HF.desde = diaMenos(Number(el.dataset.d)); HF.hasta = fmtDia(ahora()); HF.filas = null; pintar(true); };
+ACC['hi-csv'] = () => {
+  const cols = ['fecha', 'entrada_en', 'salida_en', 'estado', 'patron', 'chapa', 'tipo', 'descripcion', 'destino', 'motivo', 'motivo_detalle', 'conductor_nombre', 'conductor_ci', 'personas', 'personas_salida', 'carga', 'carga_detalle', 'entrada_porton', 'salida_porton', 'minutos', 'alertas', 'entrada_por', 'salida_por', 'salida_obs', 'revisado', 'id'];
+  const esc = v => { let s = String(v === undefined || v === null ? '' : v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const csv = '﻿' + cols.join(';') + '\n' + HF.filas.map(m => cols.map(c => esc(m[c])).join(';')).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = 'porteria_' + HF.desde + '_' + HF.hasta + '.csv'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+};
+
+/* ================= ficha de un vehículo ================= */
+const VEH = {};
+VISTAS.vehiculo = {
+  html: a => {
+    const r = VEH[a.chapa]; const cab = '<button type="button" class="back" data-a="volver">← Volver</button><div class="center"><span class="placa xl">' + h(fmtChapa(a.chapa)) + '</span></div>';
+    if (!r) return '<div class="stack">' + cab + '<div class="card" id="veh-carga"><span class="spin"></span> Buscando las visitas…</div></div>';
+    const x = r.indice;
+    return '<div class="stack">' + cab + (r.lista ? '<div class="card ' + (r.lista.tipo === 'patron' ? 'ok' : 'bad') + '"><b>' + (r.lista.tipo === 'patron' ? 'Chapa de patrón' : 'Chapa en observación') + '</b>' + (r.lista.titular ? ' · ' + h(r.lista.titular) : '') + (r.lista.nota ? '<br><span class="small">' + h(r.lista.nota) + '</span>' : '') + '</div>' : '') +
+      (x ? '<dl class="datos"><dt>Visitas</dt><dd><b>' + x.visitas + '</b></dd><dt>Primera vez</dt><dd>' + h(String(x.primera_vez || '').slice(0, 10).split('-').reverse().join('/')) + '</dd><dt>Último conductor</dt><dd>' + h(x.ultimo_conductor || '—') + (x.ultima_ci ? ' · CI ' + h(x.ultima_ci) : '') + '</dd>' + (x.ultima_descripcion ? '<dt>Vehículo</dt><dd>' + h(x.ultima_descripcion) + '</dd>' : '') + '</dl>' : '') +
+      '<h3>Últimas visitas' + (r.total > r.visitas.length ? ' (' + r.visitas.length + ' de ' + r.total + ')' : '') + '</h3>' + (r.visitas.length ? r.visitas.map(m => { DET[m.id] = m; return tarjetaMov(m); }).join('') : '<div class="card center muted">Sin visitas registradas.</div>') + '</div>';
+  },
+  listo: async a => { if (VEH[a.chapa] && Date.now() - VEH[a.chapa].t < 20000) return; try { const r = await pedir({ accion: 'vehiculo', chapa: a.chapa }); r.t = Date.now(); VEH[a.chapa] = r; const v = vistaActual(); if (v && v.nombre === 'vehiculo' && v.args === a) pintar(); } catch (e) { const c = $('#veh-carga'); if (c) c.textContent = navigator.onLine ? e.message : 'Sin señal: las visitas se consultan con conexión.'; } }
+};
+
+/* ================= más: cuenta y administración ================= */
+const item = (accion, tituloTxt, sub, extra) => '<div class="item" role="button" tabindex="0" data-a="' + accion + '"' + (extra || '') + '><div class="gr"><b>' + tituloTxt + '</b>' + (sub ? '<span>' + sub + '</span>' : '') + '</div><span class="fl" aria-hidden="true">›</span></div>';
+VISTAS.mas = {
+  html: () => {
+    const pend = cola.length, err = cola.filter(x => x.error).length;
+    return '<div class="stack"><div class="card stack tight"><h2>' + h(ses.usuario.nombre) + '</h2><p class="muted">' + h(ROL_TXT[rol()] || '') + (esPortero() ? ' · portón ' + h(porton() || 'sin elegir') : '') + '</p></div>' +
+      '<div class="card lista">' + (esPortero() ? item('elegir-porton', 'Cambiar de portón', 'Ahora: ' + h(porton() || 'sin elegir')) : '') +
+      item('ir-pendientes', 'Pendientes de envío', pend ? pend + ' sin enviar' + (err ? ' · ' + err + ' con error' : '') : 'Todo enviado') +
+      item('tema', 'Pantalla ' + (cfg.tema === 'light' ? 'clara' : 'oscura'), 'Tocar para cambiar') + '</div>' +
+      (esAdmin() ? '<h3>Administración</h3><div class="card lista">' + item('ir-usuarios', 'Usuarios y códigos de acceso', 'Porteros, directores y quién recibe los avisos') + item('ir-chapas', 'Chapas de patrón y en observación', D.chapas.filter(c => c.tipo === 'patron').length + ' de patrón · ' + D.chapas.filter(c => c.tipo === 'observado').length + ' en observación') + item('ir-parametros', 'Límite de paso y avisos', 'De paso: ' + D.params.limite_paso_min + ' minutos') + item('ir-whatsapp', 'WhatsApp y lectura por IA', 'Estado de los avisos y de los modelos') + '</div>' : '') +
+      '<div class="card lista">' + item('actualizar-app', 'Buscar actualización', 'Versión ' + APP_VERSION) + item('salir', 'Cerrar sesión', 'Pide de nuevo el código de acceso') + '</div></div>';
+  }
+};
+ACC.tema = () => { cfg.tema = cfg.tema === 'light' ? 'dark' : 'light'; guardarCfg(); document.documentElement.setAttribute('data-theme', cfg.tema); pintar(true); };
+ACC.salir = () => { if (cola.length && !confirm('Hay ' + cola.length + ' registro(s) sin enviar en este teléfono. Si cierra la sesión quedan guardados y se envían cuando vuelva a entrar con el mismo código. ¿Cerrar igual?')) return; ses = null; ls.del('por.ses'); D = D_VACIO(); ls.del('por.datos'); serieDatos++; raiz('ingreso', {}); };
+ACC['ir-pendientes'] = () => ir('pendientes'); ACC['ir-usuarios'] = () => ir('usuarios'); ACC['ir-chapas'] = () => ir('chapas'); ACC['ir-parametros'] = () => ir('parametros'); ACC['ir-whatsapp'] = () => ir('whatsapp');
+VISTAS.pendientes = {
+  html: () => '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Pendientes de envío</h2><p class="hint">Lo que se registró sin señal queda guardado en este teléfono y se envía solo cuando vuelve la conexión.</p>' +
+    (cola.length ? cola.map(it => { const c = it.cuerpo; const ch = it.tipo === 'entrada' ? c.mov.chapa : c.chapa; return '<div class="card stack tight' + (it.error ? ' bad' : '') + '"><div><b>' + ({ entrada: 'Entrada', salida: 'Salida', patron: 'Paso de patrón' })[it.tipo] + '</b> · ' + (ch ? '<span class="mono">' + h(fmtChapa(normChapa(ch))) + '</span>' : 'sin chapa') + ' · ' + fmtFechaHora(it.creado + (D.desfase || 0)) + '</div>' + (it.error ? '<div class="aviso">El servidor lo rechazó: ' + h(it.error) + '</div><div class="row nw"><button type="button" class="btn small" data-a="pend-reintentar" data-id="' + h(it.id) + '">Reintentar</button><button type="button" class="btn small danger" data-a="pend-descartar" data-id="' + h(it.id) + '">Descartar</button></div>' : '<span class="hint">Esperando conexión' + (it.intentos ? ' · ' + it.intentos + ' intento(s)' : '') + '</span>') + '</div>'; }).join('') : '<div class="card center muted">No hay nada pendiente.</div>') +
+    (cola.some(x => !x.error) ? '<button type="button" class="btn" data-a="pend-enviar">Enviar ahora</button>' : '') + '</div>',
+  alCambiar: () => pintar(true)
+};
+ACC['pend-enviar'] = async () => { if (!navigator.onLine) return toast('Sin señal'); esperaReintento = 8000; await enviarCola(); pintar(true); };
+ACC['pend-reintentar'] = async el => { const it = cola.filter(x => x.id === el.dataset.id)[0]; if (!it) return; delete it.error; serieDatos++; try { await idb.set('cola', it.id, it); } catch (e) {} await enviarCola(); pintar(true); };
+ACC['pend-descartar'] = async el => { if (!confirm('¿Descartar este registro? No se va a enviar.')) return; await quitarDeCola(el.dataset.id); pintarRed(); alCambiarDatos(); pintar(true); };
+
+/* ---------- usuarios ---------- */
+let US = null;
+async function cargarUsuarios() { const r = await pedir({ accion: 'usuarios_lista' }); US = r.usuarios; }
+const avisosTxt = u => !u.telefono ? 'sin teléfono: no recibe avisos' : u.avisos === 'no' ? 'avisos apagados' : (u.estancias.indexOf('*') >= 0 ? 'ingresos a todas' : u.estancias.length ? 'ingresos a ' + u.estancias.join(', ') : 'solo alertas de paso');
+VISTAS.usuarios = {
+  html: () => '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Usuarios y códigos de acceso</h2><p class="hint">Cada persona entra con su propio código. Los directores reciben por WhatsApp los ingresos a sus estancias; todos los que tienen teléfono reciben la alerta de paso con demora.</p><button type="button" class="btn primary" data-a="us-nuevo">Nuevo usuario</button>' +
+    (US ? '<div class="card lista">' + US.slice().sort((a, b) => (b.activo - a.activo) || a.nombre.localeCompare(b.nombre)).map(u => item('us-editar', h(u.nombre) + (u.activo ? '' : ' <span class="tag bad">baja</span>'), h(ROL_TXT[u.rol] || u.rol) + (u.rol === 'portero' && u.porton ? ' · ' + h(u.porton) : '') + ' · ' + h(avisosTxt(u)), ' data-id="' + h(u.id) + '"')).join('') + '</div>' : '<div class="card" id="us-carga"><span class="spin"></span> Cargando…</div>') + '</div>',
+  listo: async () => { if (US) return; try { await cargarUsuarios(); pintar(); } catch (e) { const c = $('#us-carga'); if (c) c.textContent = e.message; } }
+};
+let UE = null;
+ACC['us-nuevo'] = () => { UE = { id: '', nombre: '', rol: 'portero', telefono: '', idioma: 'es', estancias: [], avisos: 'si', porton: '', activo: true, nota: '' }; ir('usuario'); };
+ACC['us-editar'] = el => { const u = US.filter(x => x.id === el.dataset.id)[0]; if (!u) return; UE = JSON.parse(JSON.stringify(u)); ir('usuario'); };
+VISTAS.usuario = {
+  html: () => {
+    const u = UE; const todas = u.estancias.indexOf('*') >= 0;
+    return '<form class="stack" data-s="us-guardar"><button type="button" class="back" data-a="volver">← Volver</button><h2>' + (u.id ? 'Editar usuario' : 'Nuevo usuario') + '</h2>' +
+      '<label class="f"><span>Nombre</span><input type="text" data-i="ue" data-k="nombre" maxlength="80" required autocomplete="off" value="' + h(u.nombre) + '"></label>' +
+      '<div class="stack tight"><span class="lbl">Papel</span><div class="chips">' + [['portero', 'Portero'], ['visor', 'Visualizador'], ['admin', 'Administrador']].map(r => '<button type="button" class="chip' + (u.rol === r[0] ? ' on' : '') + '" aria-pressed="' + (u.rol === r[0]) + '" data-a="ue-rol" data-v="' + r[0] + '">' + r[1] + '</button>').join('') + '</div><span class="hint">' + ({ portero: 'Registra entradas y salidas en el portón.', visor: 'Ve todo (base viva, historial y fotos), no registra nada. Es el papel de los directores.', admin: 'Ve todo y además carga usuarios, chapas y parámetros. No registra entradas ni salidas.' })[u.rol] + '</span></div>' +
+      (u.rol === 'portero' ? '<label class="f"><span>Portón habitual</span><select data-i="ue" data-k="porton"><option value="">Lo elige en el teléfono</option>' + D.config.portones.map(p => '<option' + (u.porton === p ? ' selected' : '') + '>' + h(p) + '</option>').join('') + '</select></label>' : '') +
+      '<label class="f"><span>Teléfono con WhatsApp</span><input type="tel" data-i="ue" data-k="telefono" autocomplete="off" placeholder="0975 123456 o +55 67 99999 9999" value="' + h(u.telefono) + '"><span class="hint">Vacío = no recibe avisos. Antes de cargarlo, confirme que la persona acepta recibirlos.</span></label>' +
+      '<div class="stack tight"><span class="lbl">Recibe los ingresos con destino a</span><label class="check"><input type="checkbox" data-a="ue-est" data-v="*"' + (todas ? ' checked' : '') + '> Todas las estancias</label>' + (todas ? '' : D.config.estancias.map(e => '<label class="check"><input type="checkbox" data-a="ue-est" data-v="' + h(e) + '"' + (u.estancias.indexOf(e) >= 0 ? ' checked' : '') + '> ' + h(e) + '</label>').join('')) + '<span class="hint">La alerta de un vehículo de paso con demora le llega a todos los que tienen teléfono.</span></div>' +
+      '<div class="row nw"><label class="f"><span>Idioma de los avisos</span><select data-i="ue" data-k="idioma"><option value="es"' + (u.idioma === 'es' ? ' selected' : '') + '>Español</option><option value="pt_BR"' + (u.idioma === 'pt_BR' ? ' selected' : '') + '>Portugués</option></select></label><label class="f"><span>Avisos</span><select data-i="ue" data-k="avisos"><option value="si"' + (u.avisos !== 'no' ? ' selected' : '') + '>Encendidos</option><option value="no"' + (u.avisos === 'no' ? ' selected' : '') + '>Apagados</option></select></label></div>' +
+      '<label class="f"><span>Nota (opcional)</span><input type="text" data-i="ue" data-k="nota" maxlength="200" value="' + h(u.nota || '') + '"></label>' +
+      (u.id ? '<label class="check"><input type="checkbox" data-a="ue-activo"' + (u.activo ? ' checked' : '') + '> Usuario activo (sin la marca, su código deja de funcionar)</label>' : '') +
+      '<div id="ue-error" role="alert"></div><button type="submit" class="btn primary big">' + (u.id ? 'Guardar' : 'Crear y generar el código') + '</button>' +
+      (u.id ? '<button type="button" class="btn" data-a="ue-token">Generar un código nuevo</button><p class="hint">Código actual: termina en <b class="mono">' + h(u.token_pista || '····') + '</b>. Al generar uno nuevo, el anterior deja de funcionar.' + (u.ultimo_acceso ? ' Último ingreso: ' + h(String(u.ultimo_acceso).slice(0, 16).replace('T', ' ')) + '.' : ' Todavía no entró.') + '</p>' : '') + '</form>';
+  }
+};
+INP.ue = el => { UE[el.dataset.k] = el.value; };
+ACC['ue-rol'] = el => { UE.rol = el.dataset.v; pintar(true); };
+ACC['ue-est'] = el => { const v = el.dataset.v; if (v === '*') UE.estancias = el.checked ? ['*'] : []; else { UE.estancias = UE.estancias.filter(x => x !== v && x !== '*'); if (el.checked) UE.estancias.push(v); } pintar(true); };
+ACC['ue-activo'] = el => { UE.activo = el.checked; };
+async function guardarUsuario(nuevoToken) {
+  const err = $('#ue-error'); err.innerHTML = '';
+  try { const r = await pedir({ accion: 'usuario_guardar', usuario: UE, nuevo_token: !!nuevoToken }); US = r.usuarios; const u = US.filter(x => x.id === r.id)[0]; if (u) UE = JSON.parse(JSON.stringify(u));
+    if (r.token) { volver(); mostrarToken(u, r.token, r.enlace); } else { toast('Guardado'); volver(); } }
+  catch (e) { err.innerHTML = '<div class="card bad"><div class="aviso">' + h(e.message) + '</div></div>'; }
+}
+ACC['us-guardar'] = () => guardarUsuario(false);
+ACC['ue-token'] = () => { if (confirm('¿Generar un código nuevo para ' + UE.nombre + '? El código actual deja de funcionar en el momento.')) guardarUsuario(true); };
+let tokenVisto = null;
+function mostrarToken(u, token, enlace) {
+  tokenVisto = { texto: 'Portería (Arroyito / Azotey). Hola ' + u.nombre + ': este es su código de acceso personal al app: ' + token + '\nPara entrar directo: ' + enlace + '\nNo lo comparta.', token: token };
+  modal('<div class="stack"><h2>Código de ' + h(u.nombre) + '</h2><p class="hint">Se muestra <b>solo esta vez</b>: el servidor no lo guarda en claro. Entréguelo a la persona; si se pierde, se genera otro.</p><div class="token">' + h(token) + '</div><button type="button" class="btn primary" data-a="tok-compartir">Enviar por WhatsApp u otro medio</button><button type="button" class="btn" data-a="tok-copiar">Copiar el código y el enlace</button><button type="button" class="btn" data-a="cerrar-modal">Listo</button></div>');
+}
+ACC['tok-copiar'] = async () => { try { await navigator.clipboard.writeText(tokenVisto.texto); toast('Copiado'); } catch (e) { toast('No se pudo copiar: anótelo a mano'); } };
+ACC['tok-compartir'] = async () => { if (navigator.share) { try { await navigator.share({ text: tokenVisto.texto }); } catch (e) {} } else ACC['tok-copiar'](); };
+
+/* ---------- chapas ---------- */
+let CH = { chapa: '', tipo: 'patron', titular: '', nota: '' };
+VISTAS.chapas = {
+  html: () => { const fila = c => '<div class="item" style="cursor:default"><span class="placa">' + h(fmtChapa(c.chapa)) + '</span><div class="gr"><b>' + h(c.titular || (c.tipo === 'patron' ? 'Patrón' : 'En observación')) + '</b>' + (c.nota ? '<span>' + h(c.nota) + '</span>' : '') + '</div><button type="button" class="btn small danger" data-a="ch-borrar" data-chapa="' + h(c.chapa) + '">Quitar</button></div>';
+    const pat = D.chapas.filter(c => c.tipo === 'patron'), obs = D.chapas.filter(c => c.tipo === 'observado');
+    return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Chapas de patrón y en observación</h2>' +
+      '<form class="card stack" data-s="ch-guardar"><label class="f"><span>Chapa</span><input type="text" class="chapa" style="font-size:24px;min-height:56px" data-i="ch" data-k="chapa" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AAAA 123" value="' + h(CH.chapa) + '"></label>' +
+      '<div class="chips"><button type="button" class="chip' + (CH.tipo === 'patron' ? ' on' : '') + '" aria-pressed="' + (CH.tipo === 'patron') + '" data-a="ch-tipo" data-v="patron">Patrón: pasa sin verificación</button><button type="button" class="chip' + (CH.tipo === 'observado' ? ' on' : '') + '" aria-pressed="' + (CH.tipo === 'observado') + '" data-a="ch-tipo" data-v="observado">En observación: avisa</button></div>' +
+      '<label class="f"><span>' + (CH.tipo === 'patron' ? 'De quién es' : 'Por qué está en observación') + '</span><input type="text" data-i="ch" data-k="' + (CH.tipo === 'patron' ? 'titular' : 'nota') + '" maxlength="120" value="' + h(CH.tipo === 'patron' ? CH.titular : CH.nota) + '"></label><div id="ch-error" role="alert"></div><button type="submit" class="btn primary">Agregar</button></form>' +
+      '<h3>Patrón (' + pat.length + ')</h3>' + (pat.length ? '<div class="card lista">' + pat.map(fila).join('') + '</div>' : '<p class="hint">Ninguna.</p>') +
+      '<h3>En observación (' + obs.length + ')</h3>' + (obs.length ? '<div class="card lista">' + obs.map(fila).join('') + '</div>' : '<p class="hint">Ninguna. Una chapa en observación muestra un aviso rojo al portero y avisa a los directores cuando ingresa.</p>') + '</div>'; },
+  alCambiar: () => { if (!document.activeElement || !document.activeElement.matches('input')) pintar(true); }
+};
+INP.ch = el => { CH[el.dataset.k] = el.dataset.k === 'chapa' ? normChapa(el.value) : el.value; };
+ACC['ch-tipo'] = el => { CH.tipo = el.dataset.v; pintar(true); };
+ACC['ch-guardar'] = async () => { const err = $('#ch-error'); err.innerHTML = ''; try { const r = await pedir({ accion: 'chapa_guardar', chapa: CH.chapa, tipo: CH.tipo, titular: CH.titular, nota: CH.nota }); CH = { chapa: '', tipo: CH.tipo, titular: '', nota: '' }; aplicarEstado(r); toast('Chapa agregada'); pintar(true); } catch (e) { err.innerHTML = '<div class="card bad"><div class="aviso">' + h(e.message) + '</div></div>'; } };
+ACC['ch-borrar'] = async el => { if (!confirm('¿Quitar la chapa ' + fmtChapa(el.dataset.chapa) + ' de la lista?')) return; try { aplicarEstado(await pedir({ accion: 'chapa_borrar', chapa: el.dataset.chapa })); toast('Chapa quitada'); pintar(true); } catch (e) { toast(e.message); } };
+
+/* ---------- parámetros ---------- */
+const PARAMS = [['limite_paso_min', 'Límite para los que van de paso', 'minutos', 'Pasado ese tiempo sin salir, el app alerta y se avisa por WhatsApp a todos.'], ['horas_visita_larga', 'Visita larga a una estancia', 'horas', 'A partir de ahí el app la resalta al portero en la salida. No manda aviso.'], ['retencion_ci_dias', 'Guardar las fotos de cédulas', 'días', '0 = no se borran nunca. Con un número, se borran solas pasado ese plazo.']];
+const AVISOS = [['aviso_ingresos', 'Ingreso a una estancia', 'A los directores de esa estancia, cada vez que alguien entra con destino a ella.'], ['aviso_paso', 'De paso con demora', 'A todos, cuando un vehículo de paso supera el límite.'], ['aviso_novedades', 'Novedades', 'Personas que no coinciden en la salida, salida sin entrada, chapa en observación.'], ['aviso_salidas', 'Cada salida', 'A los directores de la estancia, también cuando el vehículo sale.']];
+VISTAS.parametros = {
+  html: () => { const p = D.params.todos || {}; const si = v => /^(si|sí|true|1)$/i.test(String(v));
+    return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Límite de paso y avisos</h2>' +
+      PARAMS.map(x => '<form class="card stack tight" data-s="par-guardar" data-k="' + x[0] + '"><label class="f"><span>' + x[1] + ' (' + x[2] + ')</span><div class="row nw"><input type="number" inputmode="numeric" min="0" step="1" name="v" value="' + h(p[x[0]]) + '"><button type="submit" class="btn auto" style="flex:0 0 auto">Guardar</button></div><span class="hint">' + x[3] + '</span></label></form>').join('') +
+      '<h3>Avisos por WhatsApp</h3><div class="card stack tight">' + AVISOS.map(x => '<label class="check" style="align-items:flex-start"><input type="checkbox" data-a="par-aviso" data-k="' + x[0] + '"' + (si(p[x[0]]) ? ' checked' : '') + '><span><b>' + x[1] + '</b><br><span class="hint">' + x[2] + '</span></span></label>').join('') + '</div></div>'; }
+};
+async function guardarParam(k, v) { try { aplicarEstado(await pedir({ accion: 'param_guardar', clave: k, valor: v })); toast('Guardado'); } catch (e) { toast(e.message, 5000); pintar(true); } }
+ACC['par-guardar'] = f => guardarParam(f.dataset.k, f.elements.v.value);
+ACC['par-aviso'] = el => guardarParam(el.dataset.k, el.checked ? 'si' : 'no');
+
+/* ---------- WhatsApp ---------- */
+let WA = null;
+VISTAS.whatsapp = {
+  html: () => { const w = WA; const si = (v, a, b) => '<span class="tag ' + (v ? 'ok' : 'bad') + '">' + (v ? a : b) + '</span>';
+    return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>WhatsApp y lectura por IA</h2>' + (!w ? '<div class="card" id="wa-carga"><span class="spin"></span> Consultando…</div>' :
+      '<div class="card stack tight"><div>Envío de avisos: ' + si(w.activo, 'encendido', 'apagado (solo simula)') + '</div><div>Token de WhatsApp: ' + si(w.token, 'cargado', 'falta') + '</div><div>Modo de prueba: ' + (w.prueba ? '<span class="tag warn">todo va a un solo número</span>' : '<span class="tag ok">no</span>') + '</div><div>Lectura de chapa y cédula por IA: ' + si(w.ia, 'configurada', 'falta la clave') + '</div><p class="hint">Estas claves se cambian en el servidor (Propiedades del script), no desde el app. Servidor ' + h(w.version) + '.</p></div>' +
+      '<h3>Modelos aprobados por la Meta</h3>' + (w.modelos ? (w.modelos.length ? '<table class="t"><tr><th>Modelo</th><th>Idioma</th><th>Estado</th></tr>' + w.modelos.map(m => '<tr><td>' + h(m.nombre) + '</td><td>' + h(m.idioma) + '</td><td>' + h(m.estado) + (m.motivo ? ' · ' + h(m.motivo) : '') + '</td></tr>').join('') + '</table>' : '<p class="hint">Todavía no se crearon: ejecute crearModelosWhatsApp en el servidor.</p>') : '<p class="hint">' + h(w.modelos_error || 'Sin token no se puede consultar.') + '</p>') +
+      '<button type="button" class="btn" data-a="wa-prueba">Mandarme un mensaje de prueba</button><h3>Últimos avisos</h3>' + (w.ultimos.length ? '<table class="t"><tr><th>Fecha</th><th>Aviso</th><th>Para</th><th>Estado</th></tr>' + w.ultimos.map(x => '<tr><td class="mono">' + h(String(x.fecha).slice(5, 16).replace('T', ' ')) + '</td><td>' + h(x.evento) + '</td><td>' + h(x.para) + '</td><td>' + h(x.estado) + (x.error ? '<br><span class="small muted">' + h(x.error) + '</span>' : '') + '</td></tr>').join('') + '</table>' : '<p class="hint">Todavía no salió ninguno.</p>')) + '</div>'; },
+  listo: async () => { try { WA = await pedir({ accion: 'whatsapp_estado', modelos: true }, { timeout: 40000 }); const v = vistaActual(); if (v && v.nombre === 'whatsapp' && !$('table.t') && $('#wa-carga')) pintar(); } catch (e) { const c = $('#wa-carga'); if (c) c.textContent = e.message; } }
+};
+ACC['wa-prueba'] = async el => { el.disabled = true; try { const r = await api({ accion: 'whatsapp_prueba' }); toast(r && r.ok ? 'Mensaje enviado: revise su WhatsApp' : 'No salió: ' + ((r && r.error) || 'sin respuesta'), 6000); } catch (e) { toast(e.message); } el.disabled = false; };
+
+/* ================= actualización y arranque ================= */
+let swReg = null, actPendiente = '';
+const VISTAS_OCUPADAS = ['entrada', 'salida', 'salidasin', 'usuario'];
+async function aplicarActualizacion() {
+  const v = vistaActual(); if (v && VISTAS_OCUPADAS.indexOf(v.nombre) >= 0) return; if ($('.modal')) return;
+  try { sessionStorage.setItem('por.actualizado', actPendiente); } catch (e) {} try { if (swReg) await swReg.update(); } catch (e) {} location.reload();
+}
+async function buscarActualizacion(manual) {
+  if (!navigator.onLine) { if (manual) toast('Sin señal'); return; }
+  try { const r = await fetch('sw.js?v=' + Date.now(), { cache: 'no-store' }); if (r.ok) { const m = /APP_VERSION\s*=\s*'([^']+)'/.exec(await r.text()); if (m && m[1] !== APP_VERSION) { actPendiente = m[1]; aplicarActualizacion(); return; } } } catch (e) {}
+  await leerConfig(); if (manual) toast('Ya tiene la última versión (' + APP_VERSION + ')');
+}
+ACC['actualizar-app'] = () => buscarActualizacion(true);
+const URL_OK = u => /^https:\/\/\S+$/.test(u) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(u);
+async function leerConfig() { try { const r = await fetch('config.json?v=' + Date.now(), { cache: 'no-store' }); if (r.ok) { const c = await r.json(); if (c && c.endpoint && URL_OK(c.endpoint) && c.endpoint !== cfg.endpoint) { cfg.endpoint = c.endpoint; delete cfg.endpoint_manual; guardarCfg(); } } } catch (e) {} }
+async function cargarCola() { try { cola = (await idb.todos('cola')).sort((a, b) => a.creado - b.creado); } catch (e) { cola = []; } serieDatos++; pintarRed(); }
+setInterval(() => { buscarActualizacion(false); }, 15 * 60000);
+setInterval(() => { if (actPendiente) aplicarActualizacion(); }, 20000);
+
+async function iniciar() {
+  document.documentElement.setAttribute('data-theme', cfg.tema === 'light' ? 'light' : 'dark');
+  await leerConfig(); await cargarCola(); podarFotos();
+  const u = new URL(location.href); const r = u.searchParams.get('r'); if (r && /^[A-Za-z0-9_-]{8,60}$/.test(r)) enlacePendiente = r;
+  const mt = /[#&]t=([A-Za-z0-9-]{10,24})/.exec(location.hash || ''); let errorEnlace = '';
+  if (mt || r) { try { history.replaceState({}, '', location.pathname); } catch (e) {} }
+  if (mt && (!ses || ses.token.replace(/[^A-Za-z0-9]/g, '').toUpperCase() !== mt[1].replace(/-/g, '').toUpperCase())) {
+    if (cola.length) toast('Hay registros sin enviar con la sesión actual: no se cambió de usuario', 6000);
+    else { try { await entrarCon(mt[1]); } catch (e) { errorEnlace = e.message; } }
+  }
+  if (ses && ses.usuario && ses.usuario.rol) { irAlInicio(); sincronizar(true).then(() => enviarCola()); } else raiz('ingreso', { error: errorEnlace });
+  try { history.replaceState({ n: 0 }, ''); } catch (e) {}
+  if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { swReg = reg; }).catch(() => {});
+    let teniaControl = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!teniaControl) { teniaControl = true; return; } actPendiente = actPendiente || 'nueva'; aplicarActualizacion(); });
+  }
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+  setTimeout(() => buscarActualizacion(false), 5000);
+  { let v = null; try { v = sessionStorage.getItem('por.actualizado'); sessionStorage.removeItem('por.actualizado'); } catch (e) {} if (v) setTimeout(() => toast('App actualizado' + (v !== 'nueva' ? ' a la versión ' + APP_VERSION : '')), 800); }
+}
+window.__porteria = { get datos() { return D; }, get cola() { return cola; }, sincronizar: sincronizar, enviarCola: enviarCola, tictac: tictac, revisarAlertas: revisarAlertas, version: APP_VERSION };
+iniciar();
+})();
+
+</script>
+</body>
+</html>

@@ -1,0 +1,256 @@
+(function(){
+'use strict';
+const APP_VERSION = '__VERSION__';
+const ZONA = 'America/Asuncion';
+const TIPOS = [['camioneta', 'Camioneta', '🛻'], ['auto', 'Auto', '🚗'], ['camion', 'Camión', '🚚'], ['moto', 'Moto', '🏍️'], ['bicicleta', 'Bicicleta', '🚲'], ['a_pie', 'A pie', '🚶'], ['tractor', 'Tractor o máquina', '🚜'], ['otro', 'Otro', '❔']];
+const TIPO = {}; TIPOS.forEach(t => TIPO[t[0]] = { txt: t[1], ico: t[2] });
+const MOTIVOS = ['Trabajo', 'Proveedor o servicio', 'Entrega o retiro de carga', 'Visita', 'Conocer', 'Vecino', 'Otro'];
+const ROL_TXT = { admin: 'Administrador', portero: 'Portero', visor: 'Visualizador' };
+const ALERTA_TXT = { paso_demora: 'De paso con demora', personas_no_coinciden: 'Personas no coinciden', salida_sin_entrada: 'Salida sin entrada', sin_salida: 'Sin salida registrada', entrada_repetida: 'Ya figuraba adentro', chapa_observada: 'Chapa en observación', sin_documento: 'Sin documento', cerrado_admin: 'Cerrado por administración' };
+
+/* ---------- utilidades ---------- */
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const h = s => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const normChapa = s => String(s || '').toUpperCase().normalize('NFD').replace(/[^A-Z0-9]/g, '').slice(0, 12);
+function fmtChapa(c) { c = String(c || ''); const m = /^([A-Z]{3,4})(\d{3})$/.exec(c) || /^(\d{3})([A-Z]{4})$/.exec(c); return m ? m[1] + ' ' + m[2] : c; }
+const nuevoId = p => p + Array.from(crypto.getRandomValues(new Uint8Array(9))).map(b => ('0' + b.toString(16)).slice(-2)).join('');
+const dos = n => String(n).padStart(2, '0');
+function partes(ms) { const o = {}; new Intl.DateTimeFormat('en-GB', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(ms)).forEach(p => o[p.type] = p.value); if (o.hour === '24') o.hour = '00'; return o; }
+const fmtHora = ms => { if (!ms) return ''; const p = partes(ms); return p.hour + ':' + p.minute; };
+const fmtDia = ms => { if (!ms) return ''; const p = partes(ms); return p.year + '-' + p.month + '-' + p.day; };
+function fmtFechaHora(ms) { if (!ms) return ''; const p = partes(ms); const hoy = fmtDia(ahora()); const d = p.year + '-' + p.month + '-' + p.day; return (d === hoy ? 'hoy' : p.day + '/' + p.month) + ' ' + p.hour + ':' + p.minute; }
+function fmtDur(ms, largo) {
+  let s = Math.max(0, Math.floor(ms / 1000)); const d = Math.floor(s / 86400); s -= d * 86400; const hh = Math.floor(s / 3600); s -= hh * 3600; const mm = Math.floor(s / 60); s -= mm * 60;
+  if (largo) return (d ? d + ' d ' : '') + dos(hh) + ' h ' + dos(mm) + ' min ' + dos(s) + ' s';
+  return (d ? d + 'd ' : '') + dos(hh) + ':' + dos(mm) + ':' + dos(s);
+}
+function fmtMin(min) { min = Math.max(0, Math.round(min)); const d = Math.floor(min / 1440), hh = Math.floor((min % 1440) / 60), m = min % 60; return (d ? d + ' d ' : '') + (d || hh ? hh + ' h ' : '') + m + ' min'; }
+const ls = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} }
+};
+
+/* ---------- base local (cola de envío y fotos) ---------- */
+const idb = (() => {
+  let dbp = null; const mem = { cola: new Map(), fotos: new Map() };
+  function abrir() { if (dbp) return dbp; dbp = new Promise(res => { try { const rq = indexedDB.open('porteria', 1); rq.onupgradeneeded = () => { const db = rq.result; ['cola', 'fotos'].forEach(s => { if (!db.objectStoreNames.contains(s)) db.createObjectStore(s); }); }; rq.onsuccess = () => res(rq.result); rq.onerror = () => res(null); rq.onblocked = () => res(null); } catch (e) { res(null); } }); return dbp; }
+  function op(store, modo, fn) { return abrir().then(db => { if (!db) return fn(null); return new Promise((res, rej) => { let out; const t = db.transaction(store, modo); const rq = fn(t.objectStore(store)); if (rq) rq.onsuccess = () => { out = rq.result; }; t.oncomplete = () => res(out); t.onerror = t.onabort = () => rej(t.error || new Error('no se pudo guardar en el teléfono')); }); }); }
+  return {
+    get: (st, k) => op(st, 'readonly', s => s ? s.get(k) : null).then(v => v === undefined || v === null ? (mem[st].get(k) || null) : v),
+    set: (st, k, v) => op(st, 'readwrite', s => { if (!s) { mem[st].set(k, v); return null; } return s.put(v, k); }),
+    del: (st, k) => op(st, 'readwrite', s => { mem[st].delete(k); return s ? s.delete(k) : null; }),
+    todos: st => op(st, 'readonly', s => s ? s.getAll() : null).then(v => v || Array.from(mem[st].values())),
+    claves: st => op(st, 'readonly', s => s ? s.getAllKeys() : null).then(v => v || Array.from(mem[st].keys()))
+  };
+})();
+
+/* ---------- estado ---------- */
+let cfg = Object.assign({ endpoint: '', tema: 'dark', porton: '', disp: '' }, ls.get('por.cfg', {}));
+if (!cfg.disp) { cfg.disp = nuevoId('d'); ls.set('por.cfg', cfg); }
+let ses = ls.get('por.ses', null);
+const D_VACIO = () => ({ rev: '', vivo: [], chapas: [], params: { limite_paso_min: 40, horas_visita_larga: 12 }, config: { estancias: ['Ypoti', 'Itavera', 'Guayevi'], paso: 'De paso', portones: ['Arroyito', 'Azotey'], ia: false }, desfase: 0, ultSync: 0 });
+let D = Object.assign(D_VACIO(), ls.get('por.datos', {}));
+let cola = []; let serieDatos = 0;
+const guardarCfg = () => ls.set('por.cfg', cfg);
+function guardarDatos() { if (!ls.set('por.datos', D)) ls.set('por.datos', Object.assign({}, D, { vivo: D.vivo.map(m => Object.assign({}, m, { mini: '' })) })); }
+const ahora = () => Date.now() + (D.desfase || 0);
+const rol = () => (ses && ses.usuario ? ses.usuario.rol : '');
+const esPortero = () => rol() === 'portero', esAdmin = () => rol() === 'admin';
+const porton = () => cfg.porton || (ses && ses.usuario && ses.usuario.porton) || '';
+const PASO = () => D.config.paso;
+const limiteMs = () => (D.params.limite_paso_min || 40) * 60000;
+const claseDestino = m => m.patron === 'si' ? 'd-patron' : m.destino === PASO() ? 'd-paso' : m.destino ? 'd-' + m.destino : '';
+const chapaLista = c => D.chapas.filter(x => x.chapa === c)[0] || null;
+
+/* La base viva que ve la pantalla = lo que mandó el servidor + lo que este teléfono todavía no pudo enviar. */
+let vivoCache = null, vivoSerie = -1;
+function movDeCola(it) { const m = it.cuerpo.mov, o = Number(m.otras_personas) || 0; return Object.assign({}, m, { estado: 'adentro', chapa: normChapa(m.chapa), patron: '', personas: String(o + 1), otras_personas: String(o), carga: m.carga ? 'si' : 'no', entrada_ms: m.hora_tel_ms + (D.desfase || 0), entrada_porton: m.porton, entrada_por: ses ? ses.usuario.nombre : '', alertas: '', salida_ms: 0, sin_chapa: normChapa(m.chapa) ? '' : 'si', sin_documento: m.sin_documento ? 'si' : '', _pend: true }); }
+function vivo() {
+  if (vivoCache && vivoSerie === serieDatos) return vivoCache;
+  const filas = D.vivo.slice();
+  cola.forEach(it => {
+    if (it.error) return; const c = it.cuerpo;
+    if (it.tipo === 'entrada') { if (!filas.some(f => f.id === c.mov.id)) filas.push(movDeCola(it)); }
+    else if (it.tipo === 'salida') { const i = filas.findIndex(f => f.estado === 'adentro' && (c.id ? f.id === c.id : f.chapa && f.chapa === normChapa(c.chapa))); if (i >= 0) filas[i] = Object.assign({}, filas[i], { estado: 'salio', salida_ms: c.hora_tel_ms + (D.desfase || 0), salida_porton: c.porton, personas_salida: String(c.personas_salida), _pend: true }); }
+    else if (it.tipo === 'patron') { const ch = normChapa(c.chapa); const i = filas.findIndex(f => f.estado === 'adentro' && f.chapa === ch); if (i >= 0) filas[i] = Object.assign({}, filas[i], { estado: 'salio', salida_ms: c.hora_tel_ms + (D.desfase || 0), salida_porton: c.porton, _pend: true }); else filas.push({ id: c.pid, estado: 'adentro', patron: 'si', chapa: ch, tipo: 'camioneta', destino: '', motivo: 'Patrón', entrada_ms: c.hora_tel_ms + (D.desfase || 0), entrada_porton: c.porton, alertas: '', salida_ms: 0, _pend: true }); }
+  });
+  vivoCache = filas; vivoSerie = serieDatos; return filas;
+}
+const adentro = () => vivo().filter(m => m.estado === 'adentro');
+const enAlerta = m => m.estado === 'adentro' && m.patron !== 'si' && m.destino === PASO() && ahora() - m.entrada_ms > limiteMs();
+const abiertoPorChapa = c => c ? adentro().filter(m => m.chapa === c)[0] || null : null;
+const movPorId = id => vivo().filter(m => m.id === id)[0] || null;
+
+/* ---------- avisos en pantalla ---------- */
+let toastT = null;
+function toast(msg, ms) { let t = $('.toast'); if (!t) { t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); } t.textContent = msg; clearTimeout(toastT); toastT = setTimeout(() => t.remove(), ms || 3800); }
+function sonar() { try { if (navigator.vibrate) navigator.vibrate([250, 120, 250]); const C = window.AudioContext || window.webkitAudioContext; if (!C) return; const a = new C(); [0, .28].forEach(d => { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; o.connect(g); g.connect(a.destination); g.gain.setValueAtTime(.18, a.currentTime + d); o.start(a.currentTime + d); o.stop(a.currentTime + d + .18); }); setTimeout(() => a.close(), 900); } catch (e) {} }
+function modal(html) { cerrarModal(); const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = '<div class="hoja" role="dialog" aria-modal="true">' + html + '</div>'; m.addEventListener('click', e => { if (e.target === m) cerrarModal(); }); document.body.appendChild(m); return m; }
+function cerrarModal() { $$('.modal').forEach(m => m.remove()); }
+function verFoto(src) { const v = document.createElement('div'); v.className = 'visor'; v.innerHTML = '<img alt="Foto ampliada" src="' + h(src) + '">'; v.addEventListener('click', () => v.remove()); document.body.appendChild(v); }
+
+/* ---------- red y servidor ---------- */
+async function api(body, opc) {
+  opc = opc || {};
+  if (!cfg.endpoint) throw new Error('Falta configurar la dirección del servidor');
+  const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null; const to = setTimeout(() => { if (ctrl) ctrl.abort(); }, opc.timeout || 30000);
+  const cuerpo = Object.assign({ token: ses ? ses.token : undefined, appv: APP_VERSION, disp: cfg.disp }, body);
+  try {
+    const res = await fetch(cfg.endpoint, { method: 'POST', body: JSON.stringify(cuerpo), redirect: 'follow', signal: ctrl ? ctrl.signal : undefined });
+    const txt = await res.text(); let j = null; try { j = JSON.parse(txt); } catch (e) { throw new Error('el servidor respondió algo inesperado (HTTP ' + res.status + ')'); }
+    if (j && j.sesion_invalida && ses && cuerpo.token === ses.token && !opc.sinCorte) sesionVencida(j.error);
+    return j;
+  } catch (e) { if (e && e.name === 'AbortError') throw new Error('el servidor no respondió a tiempo'); throw e; }
+  finally { clearTimeout(to); }
+}
+/* Para las pantallas de consulta: devuelve la respuesta o lanza el error con el texto del servidor. */
+async function pedir(body, opc) { const r = await api(body, opc); if (!r || !r.ok) throw new Error((r && r.error) || 'el servidor no respondió'); return r; }
+function aplicarEstado(r) {
+  if (!r || !r.ok) return;
+  if (r.hora) { D.desfase = r.hora - Date.now(); D.ultSync = Date.now(); }
+  if (r.usuario && ses) { const cambio = JSON.stringify(ses.usuario) !== JSON.stringify(r.usuario); ses.usuario = r.usuario; if (cambio) { ls.set('por.ses', ses); pintarCabecera(); pintarNav(); } }
+  if (!r.igual && r.vivo) { D.rev = r.rev; D.vivo = r.vivo; if (r.chapas) D.chapas = r.chapas; if (r.params) D.params = r.params; if (r.config) D.config = r.config; serieDatos++; guardarDatos(); alCambiarDatos(); }
+  else guardarDatos();
+}
+let sincronizando = false;
+async function sincronizar(forzar, ms) {
+  if (!ses || sincronizando || !navigator.onLine || !cfg.endpoint) return false; sincronizando = true;
+  try { const r = await api({ accion: 'sync', rev: forzar ? '' : D.rev }, { timeout: ms || 25000 }); aplicarEstado(r); return !!(r && r.ok); } catch (e) { return false; } finally { sincronizando = false; pintarRed(); }
+}
+function pintarRed() {
+  const p = $('#net'); if (!p) return; const pend = cola.filter(x => !x.error).length, err = cola.filter(x => x.error).length; const on = navigator.onLine;
+  p.className = 'pill net ' + (on ? 'online' : 'offline') + (pend || err ? ' pend' : '');
+  p.textContent = err ? err + ' con error' : pend ? pend + (pend === 1 ? ' pendiente' : ' pendientes') : on ? 'En línea' : 'Sin señal';
+}
+window.addEventListener('online', () => { pintarRed(); enviarCola(); sincronizar(); });
+window.addEventListener('offline', pintarRed);
+
+/* ---------- cola de envío: nada de lo registrado se pierde si no hay señal ---------- */
+const ACCION = { entrada: 'entrada', salida: 'salida', patron: 'paso_patron' };
+const alEnviar = {}; // id de la cola → función que recibe la respuesta del servidor (para la pantalla que está esperando)
+async function encolar(tipo, cuerpo, id) { const it = { id: id, tipo: tipo, cuerpo: cuerpo, creado: Date.now(), intentos: 0 }; cola.push(it); serieDatos++; try { await idb.set('cola', it.id, it); } catch (e) { toast('No se pudo guardar en el teléfono: anote este registro en papel'); } pintarRed(); enviarCola(); return it; }
+async function quitarDeCola(id) { cola = cola.filter(x => x.id !== id); serieDatos++; try { await idb.del('cola', id); } catch (e) {} }
+let enviando = false, reintentoT = null, esperaReintento = 8000;
+function reintentarLuego() { clearTimeout(reintentoT); reintentoT = setTimeout(enviarCola, esperaReintento); esperaReintento = Math.min(esperaReintento * 1.6, 90000); }
+async function enviarCola() {
+  if (enviando || !ses || !cfg.endpoint) return; if (!navigator.onLine) { pintarRed(); return; }
+  enviando = true; clearTimeout(reintentoT);
+  try {
+    for (;;) {
+      const it = cola.filter(x => !x.error)[0]; if (!it) break;
+      const cuerpo = JSON.parse(JSON.stringify(it.cuerpo)); if (it.tipo === 'entrada') cuerpo.mov.enviado_ms = Date.now(); else cuerpo.enviado_ms = Date.now();
+      let r = null; it.intentos++;
+      try { r = await api(Object.assign({ accion: ACCION[it.tipo] }, cuerpo), { timeout: 70000 }); } catch (e) { reintentarLuego(); break; }
+      if (r && r.ok) { esperaReintento = 8000; await quitarDeCola(it.id); aplicarEstado(r); if (alEnviar[it.id]) { try { alEnviar[it.id](r); } catch (e) {} delete alEnviar[it.id]; } continue; }
+      if (r && r.sesion_invalida) break;
+      if (!r || r.interno) { reintentarLuego(); break; }
+      it.error = r.error || 'el servidor lo rechazó'; serieDatos++; try { await idb.set('cola', it.id, it); } catch (e) {}
+      toast('No se pudo registrar: ' + it.error, 6000); alCambiarDatos();
+    }
+  } finally { enviando = false; pintarRed(); }
+}
+
+/* ---------- fotos ---------- */
+function comprimir(archivo, lado, calidad) {
+  return new Promise((res, rej) => { const url = URL.createObjectURL(archivo); const img = new Image();
+    img.onload = () => { let w = img.naturalWidth, hh = img.naturalHeight; const s = Math.min(1, lado / Math.max(w, hh)); w = Math.max(1, Math.round(w * s)); hh = Math.max(1, Math.round(hh * s)); const c = document.createElement('canvas'); c.width = w; c.height = hh; c.getContext('2d').drawImage(img, 0, 0, w, hh); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', calidad)); };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('No se pudo leer la foto')); }; img.src = url; });
+}
+function achicar(dataUrl, lado, calidad) { return new Promise(res => { const img = new Image(); img.onload = () => { const s = Math.min(1, lado / Math.max(img.naturalWidth, img.naturalHeight)); const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.naturalWidth * s)); c.height = Math.max(1, Math.round(img.naturalHeight * s)); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', calidad)); }; img.onerror = () => res(''); img.src = dataUrl; }); }
+/* Abre la cámara del teléfono y devuelve la foto ya achicada (o null si se canceló). */
+function sacarFoto() {
+  return new Promise(res => { const inp = $('#camara'); inp.value = ''; let listo = false;
+    inp.onchange = async () => { if (listo) return; listo = true; const f = inp.files && inp.files[0]; if (!f) return res(null); try { res(await comprimir(f, 1600, .82)); } catch (e) { toast(e.message); res(null); } };
+    inp.oncancel = () => { if (!listo) { listo = true; res(null); } };
+    inp.click(); });
+}
+const fotosMem = new Map();
+async function fotoGuardar(id, data) { fotosMem.set(id, data); try { await idb.set('fotos', id, { t: Date.now(), d: data }); } catch (e) {} }
+async function fotoTraer(id) {
+  if (!id) return null; if (fotosMem.has(id)) return fotosMem.get(id);
+  try { const v = await idb.get('fotos', id); if (v && v.d) { fotosMem.set(id, v.d); return v.d; } } catch (e) {}
+  if (!navigator.onLine) return null;
+  try { const r = await api({ accion: 'foto', id: id }, { timeout: 40000 }); if (r && r.ok && r.imagen) { fotoGuardar(id, r.imagen); return r.imagen; } } catch (e) {}
+  return null;
+}
+async function podarFotos() { try { const ks = await idb.claves('fotos'); if (ks.length < 260) return; const todas = []; for (const k of ks) { const v = await idb.get('fotos', k); todas.push([k, (v && v.t) || 0]); } todas.sort((a, b) => a[1] - b[1]); for (const x of todas.slice(0, todas.length - 180)) await idb.del('fotos', x[0]); } catch (e) {} }
+/* Pone en la página las fotos que se piden con data-foto="id" (primero las del teléfono, si no las del servidor). */
+function cargarFotos(raiz) {
+  $$('[data-foto]', raiz || document).forEach(async el => {
+    const id = el.dataset.foto; if (!id || el.dataset.cargada) return; el.dataset.cargada = '1';
+    const d = await fotoTraer(id); if (!el.isConnected) return;
+    if (d) { if (el.tagName === 'IMG') { el.src = d; el.classList.remove('hidden'); const ph = el.nextElementSibling; if (ph && ph.classList.contains('fotoph')) ph.remove(); } else el.style.backgroundImage = 'url(' + d + ')'; }
+    else { const ph = el.nextElementSibling; if (ph && ph.classList.contains('fotoph')) ph.textContent = navigator.onLine ? 'La foto no está disponible' : 'Sin señal: la foto se verá al volver la conexión'; }
+  });
+}
+
+/* ---------- navegación ---------- */
+const VISTAS = {}; const ACC = {}; const INP = {}; const pila = [];
+const vistaActual = () => pila[pila.length - 1] || null;
+function pintar(conservarScroll) {
+  const v = vistaActual(); if (!v) return; const def = VISTAS[v.nombre]; const y = window.scrollY;
+  $('#vista').innerHTML = def.html(v.args || {}); pintarCabecera(); pintarNav();
+  window.scrollTo(0, conservarScroll ? y : 0); if (def.listo) def.listo(v.args || {}); cargarFotos();
+}
+function ir(nombre, args) { pila.push({ nombre: nombre, args: args || {} }); try { history.pushState({ n: pila.length }, ''); } catch (e) {} pintar(); }
+function reemplazar(nombre, args) { pila[pila.length - 1] = { nombre: nombre, args: args || {} }; pintar(); }
+function raiz(nombre, args) { pila.length = 0; pila.push({ nombre: nombre, args: args || {} }); pintar(); }
+function volver() { if (pila.length > 1) { pila.pop(); pintar(); } }
+window.addEventListener('popstate', () => { if ($('.visor')) { $('.visor').remove(); return; } if ($('.modal')) { cerrarModal(); return; } const v = vistaActual(); const def = v && VISTAS[v.nombre]; if (def && def.alSalir && !def.alSalir(v.args)) { try { history.pushState({}, ''); } catch (e) {} return; } volver(); });
+function alCambiarDatos() { const v = vistaActual(); if (!v) return; const def = VISTAS[v.nombre]; if (def.alCambiar) def.alCambiar(v.args || {}); pintarNav(); revisarAlertas(); }
+const TABS = () => [esPortero() ? ['porton', 'Portón', '🚧'] : null, ['adentro', 'Adentro', '📋'], ['historial', 'Historial', '🗂️'], ['mas', 'Más', '☰']].filter(Boolean);
+function pintarNav() {
+  const nav = $('#nav'); if (!ses) { nav.classList.add('hidden'); return; } nav.classList.remove('hidden');
+  const base = pila[0] ? pila[0].nombre : ''; const nAl = adentro().filter(enAlerta).length;
+  $('.in', nav).innerHTML = TABS().map(t => '<button type="button" data-a="tab" data-tab="' + t[0] + '" class="' + (base === t[0] ? 'on' : '') + '"' + (base === t[0] ? ' aria-current="page"' : '') + '><span class="i" aria-hidden="true">' + t[2] + '</span>' + t[1] + (t[0] === 'adentro' && nAl ? '<span class="badge">' + nAl + '</span>' : '') + '</button>').join('');
+}
+function pintarCabecera() {
+  const c = $('#cab'); if (!ses) { c.classList.add('hidden'); return; } c.classList.remove('hidden');
+  $('#cab-titulo').textContent = 'Portería'; $('#cab-quien').textContent = ses.usuario.nombre + ' · ' + (ROL_TXT[ses.usuario.rol] || '');
+  const p = $('#cab-porton'); if (esPortero()) { p.classList.remove('hidden'); p.textContent = porton() ? '🚧 ' + porton() : 'Elegir portón'; } else p.classList.add('hidden');
+  pintarRed();
+}
+ACC.tab = el => { const t = el.dataset.tab; const v = vistaActual(); const def = v && VISTAS[v.nombre]; if (def && def.alSalir && !def.alSalir(v.args)) return; raiz(t); };
+ACC.volver = () => { const v = vistaActual(); const def = v && VISTAS[v.nombre]; if (def && def.alSalir && !def.alSalir(v.args)) return; volver(); };
+ACC['ver-foto'] = async el => { const src = el.dataset.src || (el.tagName === 'IMG' ? el.src : '') || (el.dataset.foto ? await fotoTraer(el.dataset.foto) : ''); if (src) verFoto(src); };
+ACC['cerrar-modal'] = cerrarModal;
+ACC['elegir-porton'] = () => {
+  modal('<div class="stack"><h2>¿En qué portón está de guardia?</h2><p class="hint">Queda guardado en este teléfono. Cada entrada y salida se registra con el portón elegido.</p>' + D.config.portones.map(p => '<button type="button" class="btn big' + (porton() === p ? ' primary' : '') + '" data-a="fijar-porton" data-p="' + h(p) + '">🚧 ' + h(p) + '</button>').join('') + '</div>');
+};
+ACC['fijar-porton'] = el => { cfg.porton = el.dataset.p; guardarCfg(); cerrarModal(); pintarCabecera(); const v = vistaActual(); if (v && v.nombre === 'porton') pintar(); };
+document.addEventListener('click', e => { const el = e.target.closest('[data-a]'); if (!el || el.disabled) return; const fn = ACC[el.dataset.a]; if (fn) { if (el.tagName !== 'INPUT') e.preventDefault(); fn(el, e); } });
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[role="button"][data-a]')) { e.preventDefault(); e.target.click(); } });
+document.addEventListener('input', e => { const el = e.target.closest('[data-i]'); if (!el) return; const fn = INP[el.dataset.i]; if (fn) fn(el, e); });
+document.addEventListener('submit', e => { const f = e.target.closest('form[data-s]'); if (!f) return; e.preventDefault(); const fn = ACC[f.dataset.s]; if (fn) fn(f, e); });
+
+/* ---------- reloj: tiempos que corren y alertas de "de paso" ---------- */
+const avisados = new Set(ls.get('por.avisados', []));
+function revisarAlertas() {
+  if (!ses) return; const al = adentro().filter(enAlerta); let nuevos = 0;
+  al.forEach(m => { if (!avisados.has(m.id)) { avisados.add(m.id); nuevos++; toast('⚠ ' + (m.chapa ? fmtChapa(m.chapa) : 'Sin chapa') + ' entró de paso y lleva más de ' + D.params.limite_paso_min + ' min adentro', 7000); } });
+  if (nuevos) { sonar(); ls.set('por.avisados', Array.from(avisados).slice(-300)); pintarNav(); const v = vistaActual(); const def = v && VISTAS[v.nombre]; if (def && def.alCambiar) def.alCambiar(v.args || {}); }
+}
+const hastaTxt = hasta => { const f = hasta - ahora(); return f > 0 ? 'le quedan ' + fmtDur(f) : 'pasó el límite hace ' + fmtDur(-f); };
+function tictac() {
+  const t = ahora();
+  $$('[data-t0]').forEach(el => { const t0 = Number(el.dataset.t0); if (!t0) return; const ms = t - t0; el.textContent = fmtDur(ms, el.dataset.largo === '1'); const lim = Number(el.dataset.lim); if (lim) { const tarde = ms > lim; const caja = el.closest('.reloj, .mov'); if (caja) caja.classList.toggle(caja.classList.contains('reloj') ? 'tarde' : 'alerta', tarde); } });
+  $$('[data-hasta]').forEach(el => { el.textContent = hastaTxt(Number(el.dataset.hasta)); });
+}
+setInterval(() => { tictac(); }, 1000);
+setInterval(revisarAlertas, 15000);
+setInterval(() => { if (document.visibilityState === 'visible') { sincronizar(); enviarCola(); } }, 45000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sincronizar(); enviarCola(); buscarActualizacion(); } });
+
+/* ---------- sesión ---------- */
+function sesionVencida(msg) { ses = null; ls.del('por.ses'); D = D_VACIO(); ls.del('por.datos'); serieDatos++; raiz('ingreso', { error: msg || 'La sesión terminó' }); }
+async function entrarCon(token) {
+  const t = String(token || '').trim(); if (t.replace(/[^A-Za-z0-9]/g, '').length < 10) throw new Error('Escriba el código de acceso completo');
+  const previo = ses; ses = { token: t, usuario: { nombre: '', rol: '' } };
+  let r; try { r = await api({ accion: 'entrar' }, { timeout: 40000, sinCorte: true }); } catch (e) { ses = previo; throw new Error('No hay conexión con el servidor: ' + e.message); }
+  if (!r || !r.ok) { ses = previo; throw new Error((r && r.error) || 'No se pudo entrar'); }
+  ses = { token: t, usuario: r.usuario }; ls.set('por.ses', ses); D = D_VACIO(); aplicarEstado(r);
+  if (r.usuario.porton && !cfg.porton) { cfg.porton = r.usuario.porton; guardarCfg(); }
+}
+function tabInicial() { return esPortero() ? 'porton' : 'adentro'; }
