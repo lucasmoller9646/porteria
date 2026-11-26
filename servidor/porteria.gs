@@ -1,5 +1,5 @@
 /**
- * Servidor del app "Portería" · portones Arroyito y Azotey (Google Apps Script) — versión 1.0.0
+ * Servidor del app "Portería" · portones Arroyito y Azotey (Google Apps Script) — versión 1.1.0
  * Estancias: Ypoti, Itavera y Guayevi (comparten los dos portones; el camino entre ellos es público).
  *
  * Es un proyecto SEPARADO de los otros apps (Registro de manejo, Orden de compra, Maquinaria): otro proyecto de
@@ -8,7 +8,7 @@
  * Este archivo NO tiene ninguna clave ni ninguna chapa: puede estar en GitHub. Lo privado queda en
  * Configuración del proyecto › Propiedades del script:
  *   SECRETO            se crea solo (con él se guardan los tokens de acceso como HMAC; nunca el token en claro)
- *   CHAPAS_INICIALES   opcional, solo para la instalación: chapas "patrón" separadas por coma (ej.: AAAA 123)
+ *   CHAPAS_INICIALES   opcional, solo para la instalación: chapas periódicas (pasan sin verificación), separadas por coma
  *   ADMIN_NOMBRE       opcional, nombre del primer administrador (por defecto "Administrador")
  *   ANTHROPIC_API_KEY  para que la IA lea la chapa y la cédula en las fotos (opcional ANTHROPIC_MODEL)
  *   WHATSAPP_TOKEN     token del usuario del sistema «whatsapp-api» (el mismo número de los otros apps)
@@ -22,7 +22,8 @@
  *      Solo el portero registra entradas y salidas; solo el admin carga usuarios y chapas.
  *   2. Base viva (hoja 'vivo'): quién está adentro de los dos portones ahora y quién salió en las últimas 24 h.
  *      Historial completo en 'movimientos_AAAA' (una fila por visita: entrada y salida en la misma fila).
- *   3. Chapas "patrón" (pasan sin verificación) y chapas "en observación" (avisan al portero y a los directores).
+ *   3. Chapas periódicas (directores, funcionarios…: pasan sin verificación, con plazo o sin plazo) y chapas
+ *      "en observación" (avisan al portero y a los directores).
  *   4. La IA lee la chapa en la foto del vehículo y los datos en la foto de la cédula; el portero verifica.
  *   5. Alertas: vehículo "de paso" que no sale en 40 minutos (parámetro), personas que no coinciden en la salida,
  *      salida sin entrada, chapa en observación.
@@ -39,7 +40,7 @@
  * Actualización: pegar el archivo nuevo, guardar, ejecutar "instalar" (agrega hojas y columnas nuevas sin tocar los
  *   datos) y Implementar › Administrar implementaciones › lápiz › Versión "Nueva versión" › Implementar.
  */
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const CONFIG = {
   FOLDER_ID: '',           // vacío = se crea sola la carpeta CARPETA_NOMBRE en "Mi unidad" (el id queda en Propiedades)
   CARPETA_NOMBRE: 'Portería Arroyito-Azotey (base de datos)',
@@ -49,23 +50,24 @@ const CONFIG = {
   ESTANCIAS: ['Ypoti', 'Itavera', 'Guayevi'],
   PASO: 'De paso',
   PORTONES: ['Arroyito', 'Azotey'],
-  TIPOS: ['auto', 'camioneta', 'camion', 'moto', 'bicicleta', 'a_pie', 'tractor', 'otro'],
+  TIPOS: ['auto', 'camioneta', 'camion', 'moto', 'bicicleta', 'a_pie', 'maquinaria', 'otro'],
+  CATEGORIAS: ['Director', 'Funcionario', 'Proveedor habitual', 'Vecino', 'Otro'],
   WA: { api: 'v23.0' },   // el número (WHATSAPP_PHONE_ID) y la cuenta (WHATSAPP_WABA_ID) van en Propiedades del script
   IA_MODELO: 'claude-haiku-5-5'
 };
-const TIPO_TXT = { auto: 'Auto', camioneta: 'Camioneta', camion: 'Camión', moto: 'Moto', bicicleta: 'Bicicleta', a_pie: 'Persona a pie', tractor: 'Tractor o máquina', otro: 'Vehículo' };
+const TIPO_TXT = { auto: 'Auto', camioneta: 'Camioneta', camion: 'Camión', moto: 'Moto', bicicleta: 'Bicicleta', a_pie: 'Persona a pie', maquinaria: 'Maquinaria agrícola', otro: 'Vehículo' };
 // Las primeras columnas son las "livianas": el historial lee solo esas para filtrar y después trae las filas completas.
-const COLS_MOV = ['id', 'estado', 'patron', 'fecha', 'entrada_en', 'chapa', 'conductor_nombre', 'conductor_ci', 'destino', 'motivo', 'tipo',
+const COLS_MOV = ['id', 'estado', 'periodico', 'fecha', 'entrada_en', 'chapa', 'conductor_nombre', 'conductor_ci', 'destino', 'motivo', 'tipo',
   'entrada_porton', 'salida_porton', 'alertas', 'descripcion', 'sin_chapa', 'chapa_ia', 'motivo_detalle', 'ci_ia', 'sin_documento',
   'otras_personas', 'personas', 'carga', 'carga_detalle', 'entrada_ms', 'entrada_por', 'entrada_por_id', 'entrada_hora_tel', 'entrada_recibida_en',
   'foto_vehiculo', 'foto_ci', 'foto_carga', 'salida_en', 'salida_ms', 'salida_por', 'salida_por_id', 'personas_salida', 'salida_obs', 'revisado',
-  'foto_salida', 'minutos', 'alerta_paso_en', 'anulado_por', 'anulado_motivo', 'actualizado_en', 'app_version'];
+  'foto_salida', 'minutos', 'alerta_paso_en', 'anulado_por', 'anulado_motivo', 'actualizado_en', 'app_version', 'reingreso', 'foto_mini'];
 const LIVIANAS = 14;
 const CAB = {
   usuarios: ['id', 'nombre', 'rol', 'telefono', 'idioma', 'estancias', 'avisos', 'porton', 'token_hash', 'token_pista', 'activo', 'nota', 'creado_en', 'creado_por', 'ultimo_acceso'],
   vivo: COLS_MOV.concat(['mini', 'hoja', 'fila']),
-  chapas: ['chapa', 'tipo', 'titular', 'nota', 'activo', 'agregado_por', 'agregado_en'],
-  vehiculos: ['chapa', 'visitas', 'primera_vez', 'ultima_entrada', 'ultimo_destino', 'ultimo_motivo', 'ultimo_tipo', 'ultimo_conductor', 'ultima_ci', 'ultima_descripcion', 'ultimo_sentido'],
+  chapas: ['chapa', 'tipo', 'categoria', 'titular', 'estancia', 'hasta', 'nota', 'activo', 'agregado_por', 'agregado_en'],
+  vehiculos: ['chapa', 'visitas', 'primera_vez', 'ultima_entrada', 'ultimo_destino', 'ultimo_motivo', 'ultimo_tipo', 'ultimo_conductor', 'ultima_ci', 'ultima_descripcion', 'ultimo_sentido', 'ultima_foto_ci'],
   parametros: ['clave', 'valor', 'descripcion'],
   whatsapp: ['fecha', 'mov_id', 'evento', 'clave', 'para', 'numero', 'idioma', 'modelo', 'vars', 'estado', 'intentos', 'wamid', 'error', 'enviado_en'],
   log: ['fecha', 'usuario_id', 'usuario', 'accion', 'ref', 'detalle', 'app_version']
@@ -104,8 +106,8 @@ function despachar_(b) {
     case 'ia_foto': return iaFoto_(u, b);
     case 'entrada': return entrada_(u, b);
     case 'salida': return salida_(u, b);
-    case 'paso_patron': return pasoPatron_(u, b);
-    case 'patron_corregir': return patronCorregir_(u, b);
+    case 'paso_periodico': return pasoPeriodico_(u, b);
+    case 'periodico_corregir': return periodicoCorregir_(u, b);
     case 'vehiculo': return vehiculo_(u, b);
     case 'historial': return historial_(u, b);
     case 'mov': return movUno_(u, b);
@@ -261,9 +263,9 @@ function estado_(u, b, forzar) {
   const rev = rev_(); const base = { ok: true, v: VERSION, hora: Date.now(), usuario: pub_(u), rev: rev };
   if (!forzar && String(b.rev || '') === rev) { base.igual = true; return base; }
   base.vivo = leer_('vivo').filas.map(vivoPub_);
-  base.chapas = u.rol === 'visor' ? [] : leer_('chapas').filas.filter(c => si_(c.activo)).map(c => ({ chapa: c.chapa, tipo: c.tipo, titular: c.titular, nota: c.nota }));
+  base.chapas = u.rol === 'visor' ? [] : leer_('chapas').filas.filter(c => si_(c.activo)).map(c => ({ chapa: c.chapa, tipo: c.tipo, categoria: c.categoria, titular: c.titular, estancia: c.estancia, hasta: String(c.hasta || '').slice(0, 10), nota: c.nota }));
   const p = parametros_(); base.params = { limite_paso_min: limitePaso_(), horas_visita_larga: ent_(p.horas_visita_larga, 12), todos: esAdmin_(u) ? p : undefined };
-  base.config = { estancias: CONFIG.ESTANCIAS, paso: CONFIG.PASO, portones: CONFIG.PORTONES, ia: !!prop_('ANTHROPIC_API_KEY') };
+  base.config = { estancias: CONFIG.ESTANCIAS, paso: CONFIG.PASO, portones: CONFIG.PORTONES, categorias: CONFIG.CATEGORIAS, hoy: dia_(Date.now()), ia: !!prop_('ANTHROPIC_API_KEY') };
   return base;
 }
 function abiertoPorChapa_(chapa) { if (!chapa) return null; return leer_('vivo').filas.filter(f => f.estado === 'adentro' && f.chapa === chapa)[0] || null; }
@@ -294,7 +296,7 @@ function purgarVivo_() {
 }
 function proxPaso_() {
   const lim = limitePaso_() * 60000; let prox = 0;
-  leer_('vivo').filas.forEach(f => { if (f.estado === 'adentro' && f.destino === CONFIG.PASO && !si_(f.patron) && !f.alerta_paso_en) { const t = Number(f.entrada_ms) + lim; if (!prox || t < prox) prox = t; } });
+  leer_('vivo').filas.forEach(f => { if (f.estado === 'adentro' && f.destino === CONFIG.PASO && !si_(f.periodico) && !f.alerta_paso_en) { const t = Number(f.entrada_ms) + lim; if (!prox || t < prox) prox = t; } });
   setProp_('PROX_PASO', prox ? String(prox) : '');
 }
 function horaTel_(b) {
@@ -305,14 +307,16 @@ function horaTel_(b) {
   if (t > ahora) t = ahora; if (t < ahora - 7 * 86400000) t = ahora;
   return t;
 }
-function chapaLista_(chapa) { if (!chapa) return null; return leer_('chapas').filas.filter(c => c.chapa === chapa && si_(c.activo))[0] || null; }
+function vigente_(c) { const h = String(c.hasta || '').slice(0, 10); return c.tipo !== 'periodico' || !h || h >= dia_(Date.now()); }
+/** Chapa en la lista (periódica u observada). Una periódica con el plazo vencido deja de valer: pasa a registrarse como cualquier vehículo. */
+function chapaLista_(chapa) { if (!chapa) return null; return leer_('chapas').filas.filter(c => c.chapa === chapa && si_(c.activo) && vigente_(c))[0] || null; }
 function agregarAlerta_(v, a) { const l = lista_(v.alertas); if (l.indexOf(a) < 0) l.push(a); v.alertas = l.join(','); }
 
 /* ---------- fotos ---------- */
 function guardarFoto_(movId, clase, dataUrl) {
   const m = /^data:(image\/jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
   exigir_(m && m[2].length < 4000000, 'foto inválida o demasiado grande');
-  exigir_(idValido_(movId) && /^(vehiculo|ci|carga|salida)$/.test(clase), 'foto sin referencia');
+  exigir_(idValido_(movId) && /^(vehiculo|ci|carga|salida|mini)$/.test(clase), 'foto sin referencia');
   const ahora = Date.now(); const dir = subcarpeta_(subcarpeta_(subcarpeta_(carpeta_(), 'fotos'), Utilities.formatDate(new Date(ahora), CONFIG.ZONA, 'yyyy-MM')), Utilities.formatDate(new Date(ahora), CONFIG.ZONA, 'dd'));
   const f = dir.createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), 'image/jpeg', 'por_' + movId + '_' + clase + '.jpg'));
   f.setDescription('porteria'); return f.getId();
@@ -361,7 +365,7 @@ function marcarProcesado_(k) { const c = cache_(); if (c) try { c.put(k, '1', 21
 function indiceVehiculo_(v, sentido) {
   if (!v.chapa) return;
   const t = leer_('vehiculos'); let f = t.filas.filter(x => x.chapa === v.chapa)[0];
-  const datos = { ultima_entrada: v.entrada_en, ultimo_destino: v.destino, ultimo_motivo: v.motivo, ultimo_tipo: v.tipo, ultimo_conductor: v.conductor_nombre, ultima_ci: v.conductor_ci, ultima_descripcion: v.descripcion, ultimo_sentido: sentido || 'entrada' };
+  const datos = { ultima_entrada: v.entrada_en, ultimo_destino: v.destino, ultimo_motivo: v.motivo, ultimo_tipo: v.tipo, ultimo_conductor: v.conductor_nombre, ultima_ci: v.conductor_ci, ultima_descripcion: v.descripcion, ultimo_sentido: sentido || 'entrada', ultima_foto_ci: v.foto_ci || '' };
   if (f) { Object.assign(f, datos); f.visitas = String((ent_(f.visitas, 0)) + 1); escribir_('vehiculos', f); }
   else agregar_('vehiculos', Object.assign({ chapa: v.chapa, visitas: '1', primera_vez: v.entrada_en }, datos));
 }
@@ -385,24 +389,27 @@ function entrada_(u, b) {
     exigir_(CONFIG.PORTONES.indexOf(m.porton) >= 0, 'Falta elegir el portón');
     const lista = chapaLista_(chapa);
     const v = {
-      id: m.id, estado: 'adentro', patron: lista && lista.tipo === 'patron' ? 'si' : '', fecha: dia_(ms), entrada_en: iso_(ms), chapa: chapa,
+      id: m.id, estado: 'adentro', periodico: lista && lista.tipo === 'periodico' ? 'si' : '', fecha: dia_(ms), entrada_en: iso_(ms), chapa: chapa,
       conductor_nombre: txt_(m.conductor_nombre, 120), conductor_ci: String(m.conductor_ci || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20),
       destino: destino, motivo: motivo, tipo: tipo, entrada_porton: CONFIG.PORTONES.indexOf(m.porton) >= 0 ? m.porton : '', salida_porton: '', alertas: '',
       descripcion: txt_(m.descripcion, 80), sin_chapa: sinChapa ? 'si' : '', chapa_ia: normChapa_(m.chapa_ia), motivo_detalle: txt_(m.motivo_detalle, 200),
       ci_ia: txt_(m.ci_ia, 200), sin_documento: si_(m.sin_documento) ? 'si' : '', otras_personas: String(otras), personas: String(otras + 1),
       carga: si_(m.carga) ? 'si' : 'no', carga_detalle: txt_(m.carga_detalle, 200), entrada_ms: String(ms), entrada_por: u.nombre, entrada_por_id: u.id,
       entrada_hora_tel: Number(m.hora_tel_ms) ? iso_(Number(m.hora_tel_ms)) : '', entrada_recibida_en: iso_(ahora),
-      foto_vehiculo: fotoDe_(m, b.fotos, 'vehiculo'), foto_ci: fotoDe_(m, b.fotos, 'ci'), foto_carga: fotoDe_(m, b.fotos, 'carga'), app_version: txt_(b.appv, 12)
+      foto_vehiculo: fotoDe_(m, b.fotos, 'vehiculo'), foto_ci: fotoDe_(m, b.fotos, 'ci'), foto_carga: fotoDe_(m, b.fotos, 'carga'), app_version: txt_(b.appv, 12), reingreso: si_(m.reingreso) ? 'si' : '', foto_mini: ''
     };
+    // Reingreso de un vehículo conocido: si es el mismo conductor, vale la foto de la cédula de la visita anterior.
+    if (!v.foto_ci && v.reingreso && chapa && v.conductor_ci) { const ant = leer_('vehiculos').filas.filter(x => x.chapa === chapa)[0]; if (ant && ant.ultima_ci === v.conductor_ci && ant.ultima_foto_ci) v.foto_ci = ant.ultima_foto_ci; }
     if (lista && lista.tipo === 'observado') agregarAlerta_(v, 'chapa_observada');
     if (v.sin_documento) agregarAlerta_(v, 'sin_documento');
     // El mismo vehículo figuraba adentro: faltó registrar su salida. Se cierra la visita anterior y queda marcada.
     const previo = abiertoPorChapa_(chapa);
     if (previo) { previo.estado = 'salio'; previo.salida_en = v.entrada_en; previo.salida_ms = v.entrada_ms; previo.salida_obs = 'Sin salida registrada: se cerró al volver a entrar'; previo.mini = ''; agregarAlerta_(previo, 'sin_salida'); previo.minutos = String(Math.round((ms - Number(previo.entrada_ms)) / 60000)); guardarMov_(previo); agregarAlerta_(v, 'entrada_repetida'); }
     const mini = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]{100,16000}$/.test(String(m.mini || '')) ? m.mini : '';
+    if (mini) { try { v.foto_mini = guardarFoto_(m.id, 'mini', mini); } catch (e) {} } // la miniatura acompaña la tarjeta también en el historial
     nuevaFila_(v, mini); indiceVehiculo_(v, 'entrada'); marcarProcesado_('mov_' + m.id);
     const p = parametros_();
-    if (!v.patron) {
+    if (!v.periodico) {
       if (CONFIG.ESTANCIAS.indexOf(destino) >= 0 && si_(p.aviso_ingresos)) encolar_('ingreso', v, [destino, vehiculoTxt_(v), personasTxt_(v), motivoTxt_(v), v.entrada_porton + ', ' + diaHora_(ms)], '1');
       if (lista && lista.tipo === 'observado' && si_(p.aviso_novedades)) encolar_('novedad', v, ['ingresó una chapa que está en observación' + (lista.nota ? ' (' + txt_(lista.nota, 80) + ')' : ''), vehiculoTxt_(v), 'Destino: ' + destino + '. ' + personasTxt_(v), v.entrada_porton + ', ' + diaHora_(ms)], 'obs');
     }
@@ -429,65 +436,65 @@ function salida_(u, b) {
       exigir_(si_(b.sin_entrada), 'Ese vehículo no figura adentro');
       exigir_(chapa || txt_(b.salida_obs, 300), 'Falta la chapa o una nota de quién sale');
       const lista = chapaLista_(chapa);
-      const n = { id: sid, estado: 'salio', patron: lista && lista.tipo === 'patron' ? 'si' : '', fecha: dia_(ms), entrada_en: '', chapa: chapa, conductor_nombre: txt_(b.conductor_nombre, 120), conductor_ci: '', destino: '', motivo: '', tipo: CONFIG.TIPOS.indexOf(b.tipo) >= 0 ? b.tipo : 'otro', entrada_porton: '', salida_porton: porton, alertas: 'salida_sin_entrada', sin_chapa: chapa ? '' : 'si', entrada_ms: '', salida_en: iso_(ms), salida_ms: String(ms), salida_por: u.nombre, salida_por_id: u.id, personas_salida: String(pers), salida_obs: txt_(b.salida_obs, 300), revisado: lista_(b.revisado).join(','), foto_salida: fotoSalida, app_version: txt_(b.appv, 12) };
+      const n = { id: sid, estado: 'salio', periodico: lista && lista.tipo === 'periodico' ? 'si' : '', fecha: dia_(ms), entrada_en: '', chapa: chapa, conductor_nombre: txt_(b.conductor_nombre, 120), conductor_ci: '', destino: '', motivo: '', tipo: CONFIG.TIPOS.indexOf(b.tipo) >= 0 ? b.tipo : 'otro', entrada_porton: '', salida_porton: porton, alertas: 'salida_sin_entrada', sin_chapa: chapa ? '' : 'si', entrada_ms: '', salida_en: iso_(ms), salida_ms: String(ms), salida_por: u.nombre, salida_por_id: u.id, personas_salida: String(pers), salida_obs: txt_(b.salida_obs, 300), revisado: lista_(b.revisado).join(','), foto_salida: fotoSalida, app_version: txt_(b.appv, 12) };
       nuevaFila_(n, ''); marcarProcesado_('sal_' + sid);
-      if (!n.patron && si_(p.aviso_novedades)) encolar_('novedad', n, ['salió un vehículo que no tenía entrada registrada', vehiculoTxt_(n), 'Salieron ' + pers + ' persona(s). ' + (n.salida_obs || 'Sin observaciones'), porton + ', ' + diaHora_(ms)], 'sinent');
+      if (!n.periodico && si_(p.aviso_novedades)) encolar_('novedad', n, ['salió un vehículo que no tenía entrada registrada', vehiculoTxt_(n), 'Salieron ' + pers + ' persona(s). ' + (n.salida_obs || 'Sin observaciones'), porton + ', ' + diaHora_(ms)], 'sinent');
       subirRev_(); purgarVivo_(); log_(u, 'salida_sin_entrada', sid, (chapa || 'sin chapa') + ' · ' + pers + ' pers.', b.appv);
       return Object.assign(estado_(u, b, true), { mov_id: sid, sin_entrada: true });
     }
     const min = Math.max(0, Math.round((ms - Number(v.entrada_ms)) / 60000));
     v.estado = 'salio'; v.salida_en = iso_(ms); v.salida_ms = String(ms); v.salida_porton = porton; v.salida_por = u.nombre; v.salida_por_id = u.id;
     v.personas_salida = String(pers); v.salida_obs = txt_(b.salida_obs, 300); v.revisado = lista_(b.revisado).join(','); v.foto_salida = fotoSalida; v.minutos = String(min); v.mini = '';
-    const esPatron = si_(v.patron); const noCoinciden = !esPatron && String(pers) !== String(v.personas);
+    const esPeriodico = si_(v.periodico); const noCoinciden = !esPeriodico && String(pers) !== String(v.personas);
     if (noCoinciden) agregarAlerta_(v, 'personas_no_coinciden');
-    const demora = !esPatron && v.destino === CONFIG.PASO && min > limitePaso_(); if (demora) agregarAlerta_(v, 'paso_demora');
+    const demora = !esPeriodico && v.destino === CONFIG.PASO && min > limitePaso_(); if (demora) agregarAlerta_(v, 'paso_demora');
     guardarMov_(v); marcarProcesado_('sal_' + sid);
     const aQuien = v.destino === CONFIG.PASO ? 'iba de paso' : 'iba a ' + v.destino;
-    if (!esPatron && noCoinciden && si_(p.aviso_novedades)) encolar_('novedad', v, ['en la salida no coincide la cantidad de personas (entraron ' + v.personas + ', salen ' + pers + ')', vehiculoTxt_(v), 'El vehículo ' + aQuien + ' y estuvo ' + duracionTxt_(min) + ' adentro. ' + (v.salida_obs || 'Sin observaciones'), porton + ', ' + diaHora_(ms)], 'pers');
-    else if (!esPatron && CONFIG.ESTANCIAS.indexOf(v.destino) >= 0 && si_(p.aviso_salidas)) encolar_('novedad', v, ['salió el vehículo que había ingresado a ' + v.destino, vehiculoTxt_(v), 'Estuvo ' + duracionTxt_(min) + ' adentro. Salieron ' + pers + ' persona(s)', porton + ', ' + diaHora_(ms)], 'sal');
+    if (!esPeriodico && noCoinciden && si_(p.aviso_novedades)) encolar_('novedad', v, ['en la salida no coincide la cantidad de personas (entraron ' + v.personas + ', salen ' + pers + ')', vehiculoTxt_(v), 'El vehículo ' + aQuien + ' y estuvo ' + duracionTxt_(min) + ' adentro. ' + (v.salida_obs || 'Sin observaciones'), porton + ', ' + diaHora_(ms)], 'pers');
+    else if (!esPeriodico && CONFIG.ESTANCIAS.indexOf(v.destino) >= 0 && si_(p.aviso_salidas)) encolar_('novedad', v, ['salió el vehículo que había ingresado a ' + v.destino, vehiculoTxt_(v), 'Estuvo ' + duracionTxt_(min) + ' adentro. Salieron ' + pers + ' persona(s)', porton + ', ' + diaHora_(ms)], 'sal');
     subirRev_(); proxPaso_(); purgarVivo_();
     log_(u, 'salida', v.id, (v.chapa || 'sin chapa') + ' · ' + duracionTxt_(min) + ' · entraron ' + v.personas + ', salen ' + pers, b.appv);
     return Object.assign(estado_(u, b, true), { mov_id: v.id, minutos: min });
   });
 }
 
-/* ---------- patrón: pasa sin verificación ---------- */
-function pasoPatron_(u, b) {
+/* ---------- periódico: pasa sin verificación ---------- */
+function pasoPeriodico_(u, b) {
   exigirPortero_(u);
   const pid = String(b.pid || ''); exigir_(idValido_(pid), 'paso sin identificador');
   return conCandado_(() => {
     if (yaProcesado_('pat_' + pid)) { const c = cache_(); let prev = {}; try { prev = JSON.parse(c.get('pat_r_' + pid) || '{}'); } catch (e) {} return Object.assign(estado_(u, b, true), prev, { repetido: true }); }
-    const chapa = normChapa_(b.chapa); const lista = chapaLista_(chapa); exigir_(lista && lista.tipo === 'patron', 'Esa chapa no está en la lista de patrones');
+    const chapa = normChapa_(b.chapa); const lista = chapaLista_(chapa); exigir_(lista && lista.tipo === 'periodico', 'Esa chapa no está en la lista de periódicos o se le venció el plazo');
     const porton = CONFIG.PORTONES.indexOf(b.porton) >= 0 ? b.porton : ''; exigir_(porton, 'Falta elegir el portón');
     const ms = horaTel_(b); let v = abiertoPorChapa_(chapa); let sentido, id;
     if (v) { sentido = 'salida'; id = v.id; v.estado = 'salio'; v.salida_en = iso_(ms); v.salida_ms = String(ms); v.salida_porton = porton; v.salida_por = u.nombre; v.salida_por_id = u.id; v.minutos = String(Math.max(0, Math.round((ms - Number(v.entrada_ms)) / 60000))); v.mini = ''; guardarMov_(v); }
-    else { sentido = 'entrada'; id = pid; v = { id: pid, estado: 'adentro', patron: 'si', fecha: dia_(ms), entrada_en: iso_(ms), chapa: chapa, conductor_nombre: txt_(lista.titular, 120), destino: '', motivo: 'Patrón', tipo: 'camioneta', entrada_porton: porton, salida_porton: '', alertas: '', entrada_ms: String(ms), entrada_por: u.nombre, entrada_por_id: u.id, entrada_recibida_en: iso_(Date.now()), app_version: txt_(b.appv, 12) }; nuevaFila_(v, ''); }
+    else { sentido = 'entrada'; id = pid; const ant = leer_('vehiculos').filas.filter(x => x.chapa === chapa)[0]; v = { id: pid, estado: 'adentro', periodico: 'si', fecha: dia_(ms), entrada_en: iso_(ms), chapa: chapa, conductor_nombre: txt_(lista.titular, 120), destino: CONFIG.ESTANCIAS.indexOf(lista.estancia) >= 0 ? lista.estancia : '', motivo: 'Periódico', motivo_detalle: txt_(lista.categoria, 40), tipo: (ant && CONFIG.TIPOS.indexOf(ant.ultimo_tipo) >= 0 && ant.ultimo_tipo) || 'camioneta', descripcion: ant ? txt_(ant.ultima_descripcion, 80) : '', entrada_porton: porton, salida_porton: '', alertas: '', entrada_ms: String(ms), entrada_por: u.nombre, entrada_por_id: u.id, entrada_recibida_en: iso_(Date.now()), app_version: txt_(b.appv, 12) }; nuevaFila_(v, ''); }
     const t = leer_('vehiculos'); const ix = t.filas.filter(x => x.chapa === chapa)[0]; if (ix) { ix.ultimo_sentido = sentido; escribir_('vehiculos', ix); } else indiceVehiculo_(v, sentido);
-    const r = { mov_id: id, sentido: sentido, titular: lista.titular || '' };
+    const r = { mov_id: id, sentido: sentido, titular: lista.titular || '', categoria: lista.categoria || '' };
     marcarProcesado_('pat_' + pid); const c = cache_(); if (c) try { c.put('pat_r_' + pid, JSON.stringify(r), 21600); } catch (e) {}
-    subirRev_(); purgarVivo_(); log_(u, 'patron_' + sentido, id, chapa + ' · ' + porton, b.appv);
+    subirRev_(); purgarVivo_(); log_(u, 'periodico_' + sentido, id, chapa + ' · ' + porton, b.appv);
     return Object.assign(estado_(u, b, true), r);
   });
 }
-function patronCorregir_(u, b) {
+function periodicoCorregir_(u, b) {
   // El sistema supuso el sentido (entrada/salida) por el último paso; si faltó registrar uno, el portero lo corrige.
   exigirPortero_(u);
   const sentido = b.sentido === 'entrada' ? 'entrada' : 'salida';
   return conCandado_(() => {
-    const v = vivoPorId_(String(b.id || '')); exigir_(v && si_(v.patron), 'Ese paso ya no se puede corregir');
+    const v = vivoPorId_(String(b.id || '')); exigir_(v && si_(v.periodico), 'Ese paso ya no se puede corregir');
     const porton = CONFIG.PORTONES.indexOf(b.porton) >= 0 ? b.porton : (v.salida_porton || v.entrada_porton);
     if (sentido === 'entrada' && v.estado === 'salio') {
       // Se había tomado como salida: la visita anterior queda "sin salida registrada" y se abre una entrada nueva a esa hora.
       const ms = Number(v.salida_ms) || Date.now();
       v.salida_obs = 'Sin salida registrada (corregido por el portero)'; agregarAlerta_(v, 'sin_salida'); guardarMov_(v);
-      const n = { id: nuevoId_('p'), estado: 'adentro', patron: 'si', fecha: dia_(ms), entrada_en: iso_(ms), chapa: v.chapa, conductor_nombre: v.conductor_nombre, destino: '', motivo: 'Patrón', tipo: v.tipo || 'camioneta', entrada_porton: porton, salida_porton: '', alertas: '', entrada_ms: String(ms), entrada_por: u.nombre, entrada_por_id: u.id, entrada_recibida_en: iso_(Date.now()) };
-      nuevaFila_(n, ''); subirRev_(); log_(u, 'patron_corregir', n.id, v.chapa + ' → entrada', b.appv);
+      const n = { id: nuevoId_('p'), estado: 'adentro', periodico: 'si', fecha: dia_(ms), entrada_en: iso_(ms), chapa: v.chapa, conductor_nombre: v.conductor_nombre, destino: v.destino || '', motivo: 'Periódico', motivo_detalle: v.motivo_detalle || '', descripcion: v.descripcion || '', tipo: v.tipo || 'camioneta', entrada_porton: porton, salida_porton: '', alertas: '', entrada_ms: String(ms), entrada_por: u.nombre, entrada_por_id: u.id, entrada_recibida_en: iso_(Date.now()) };
+      nuevaFila_(n, ''); subirRev_(); log_(u, 'periodico_corregir', n.id, v.chapa + ' → entrada', b.appv);
       return Object.assign(estado_(u, b, true), { mov_id: n.id, sentido: 'entrada' });
     }
     if (sentido === 'salida' && v.estado === 'adentro') {
       // Se había tomado como entrada: en realidad salía y faltó registrar cuándo entró.
       v.estado = 'salio'; v.salida_en = v.entrada_en; v.salida_ms = v.entrada_ms; v.salida_porton = porton; v.salida_por = u.nombre; v.salida_por_id = u.id; v.entrada_en = ''; v.entrada_ms = ''; v.entrada_porton = ''; v.salida_obs = 'Sin entrada registrada (corregido por el portero)'; agregarAlerta_(v, 'salida_sin_entrada'); guardarMov_(v);
-      subirRev_(); log_(u, 'patron_corregir', v.id, v.chapa + ' → salida', b.appv);
+      subirRev_(); log_(u, 'periodico_corregir', v.id, v.chapa + ' → salida', b.appv);
       return Object.assign(estado_(u, b, true), { mov_id: v.id, sentido: 'salida' });
     }
     return Object.assign(estado_(u, b, true), { mov_id: v.id, sentido: sentido });
@@ -505,7 +512,7 @@ function leerFilas_(hoja, filas) {
 function historial_(u, b) {
   const hoyD = dia_(Date.now()); const hasta = /^\d{4}-\d{2}-\d{2}$/.test(String(b.hasta)) ? b.hasta : hoyD; const desde = /^\d{4}-\d{2}-\d{2}$/.test(String(b.desde)) ? b.desde : '';
   const q = txt_(b.q, 60).toUpperCase(); const qc = normChapa_(q); const limite = Math.max(1, Math.min(500, ent_(b.limite, 200))); const saltar = Math.max(0, ent_(b.saltar, 0));
-  const f = { destino: txt_(b.destino, 40), motivo: txt_(b.motivo, 60), tipo: txt_(b.tipo, 20), porton: txt_(b.porton, 20), estado: txt_(b.estado, 20), alerta: txt_(b.alerta, 30), patron: txt_(b.patron, 5), chapa: normChapa_(b.chapa) };
+  const f = { destino: txt_(b.destino, 40), motivo: txt_(b.motivo, 60), tipo: txt_(b.tipo, 20), porton: txt_(b.porton, 20), estado: txt_(b.estado, 20), alerta: txt_(b.alerta, 30), periodico: txt_(b.periodico, 5), chapa: normChapa_(b.chapa) };
   const hallados = []; let total = 0;
   const hs = hojasMov_().filter(n => { const y = n.slice(-4); return y <= hasta.slice(0, 4) && (!desde || y >= desde.slice(0, 4)); });
   for (let i = 0; i < hs.length; i++) {
@@ -521,7 +528,7 @@ function historial_(u, b) {
       if (f.motivo && g('motivo') !== f.motivo) continue;
       if (f.tipo && g('tipo') !== f.tipo) continue;
       if (f.porton && g('entrada_porton') !== f.porton && g('salida_porton') !== f.porton) continue;
-      if (f.patron === 'si' ? !si_(g('patron')) : f.patron === 'no' && si_(g('patron'))) continue;
+      if (f.periodico === 'si' ? !si_(g('periodico')) : f.periodico === 'no' && si_(g('periodico'))) continue;
       if (f.alerta && lista_(g('alertas')).indexOf(f.alerta) < 0 && !(f.alerta === 'cualquiera' && g('alertas'))) continue;
       if (f.chapa && g('chapa') !== f.chapa) continue;
       if (q && !((qc && g('chapa').indexOf(qc) >= 0) || g('conductor_nombre').toUpperCase().indexOf(q) >= 0 || (qc && g('conductor_ci').indexOf(qc) >= 0))) continue;
@@ -544,7 +551,7 @@ function vehiculo_(u, b) {
   const ix = leer_('vehiculos').filas.filter(x => x.chapa === chapa)[0] || null; const lista = chapaLista_(chapa); const abierto = abiertoPorChapa_(chapa);
   const r = historial_(u, { chapa: chapa, limite: 15 });
   return { ok: true, chapa: chapa, indice: ix ? { visitas: ent_(ix.visitas, 0), primera_vez: ix.primera_vez, ultima_entrada: ix.ultima_entrada, ultimo_destino: ix.ultimo_destino, ultimo_motivo: ix.ultimo_motivo, ultimo_tipo: ix.ultimo_tipo, ultimo_conductor: ix.ultimo_conductor, ultima_ci: ix.ultima_ci, ultima_descripcion: ix.ultima_descripcion } : null,
-    lista: lista && u.rol !== 'visor' ? { tipo: lista.tipo, titular: lista.titular, nota: lista.nota } : null, abierto: abierto ? vivoPub_(abierto) : null, visitas: r.filas, total: r.total, hora: Date.now() };
+    lista: lista && u.rol !== 'visor' ? { tipo: lista.tipo, categoria: lista.categoria, titular: lista.titular, hasta: String(lista.hasta || '').slice(0, 10), nota: lista.nota } : null, abierto: abierto ? vivoPub_(abierto) : null, visitas: r.filas, total: r.total, hora: Date.now() };
 }
 
 /* ---------- administración ---------- */
@@ -593,12 +600,15 @@ function usuarioGuardar_(u, b) {
 }
 function chapaGuardar_(u, b) {
   exigirAdmin_(u); const chapa = normChapa_(b.chapa); exigir_(chapa.length >= 5, 'La chapa no parece válida');
-  const tipo = b.tipo === 'observado' ? 'observado' : 'patron';
+  const tipo = b.tipo === 'observado' ? 'observado' : 'periodico';
+  let hasta = String(b.hasta || '').slice(0, 10);
+  if (tipo !== 'periodico') hasta = '';
+  else if (hasta) { exigir_(/^\d{4}-\d{2}-\d{2}$/.test(hasta), 'La fecha de vencimiento no es válida'); exigir_(hasta >= dia_(Date.now()), 'La fecha de vencimiento ya pasó'); }
   return conCandado_(() => {
     const t = leer_('chapas'); const f = t.filas.filter(x => x.chapa === chapa)[0];
-    const datos = { chapa: chapa, tipo: tipo, titular: txt_(b.titular, 80), nota: txt_(b.nota, 200), activo: 'si', agregado_por: u.nombre, agregado_en: iso_(Date.now()) };
+    const datos = { chapa: chapa, tipo: tipo, categoria: tipo === 'periodico' ? (txt_(b.categoria, 40) || 'Otro') : '', titular: txt_(b.titular, 80), estancia: tipo === 'periodico' && CONFIG.ESTANCIAS.indexOf(b.estancia) >= 0 ? b.estancia : '', hasta: hasta, nota: txt_(b.nota, 200), activo: 'si', agregado_por: u.nombre, agregado_en: iso_(Date.now()) };
     if (f) { Object.assign(f, datos); escribir_('chapas', f); } else agregar_('chapas', datos);
-    subirRev_(); log_(u, 'chapa_guardar', chapa, tipo + (datos.titular ? ' · ' + datos.titular : ''), b.appv);
+    subirRev_(); log_(u, 'chapa_guardar', chapa, tipo + (datos.categoria ? ' · ' + datos.categoria : '') + (datos.titular ? ' · ' + datos.titular : '') + (hasta ? ' · hasta ' + hasta : tipo === 'periodico' ? ' · sin plazo' : ''), b.appv);
     return estado_(u, b, true);
   });
 }
@@ -681,7 +691,7 @@ function procesarColaWhatsApp_() {
 function revisarPaso_() {
   const lim = limitePaso_(); const ahora = Date.now(); const p = parametros_(); let n = 0;
   leer_('vivo').filas.forEach(v => {
-    if (v.estado !== 'adentro' || v.destino !== CONFIG.PASO || si_(v.patron) || v.alerta_paso_en) return;
+    if (v.estado !== 'adentro' || v.destino !== CONFIG.PASO || si_(v.periodico) || v.alerta_paso_en) return;
     const min = (ahora - Number(v.entrada_ms)) / 60000; if (min < lim) return;
     v.alerta_paso_en = iso_(ahora); agregarAlerta_(v, 'paso_demora'); guardarMov_(v); n++;
     if (si_(p.aviso_paso)) encolar_('alerta_paso', v, [duracionTxt_(min), String(lim), vehiculoTxt_(v), personasTxt_(v), v.entrada_porton + ', ' + diaHora_(Number(v.entrada_ms))], 'paso');
@@ -774,7 +784,7 @@ function instalar() {
   try { const h1 = ss.getSheetByName('Hoja 1') || ss.getSheetByName('Sheet1') || ss.getSheetByName('Página1'); if (h1 && ss.getSheets().length > 1 && h1.getLastRow() === 0) ss.deleteSheet(h1); } catch (e) {}
   const ps = leer_('parametros').filas.map(f => f.clave); PARAMETROS_INICIALES.forEach(p => { if (ps.indexOf(p[0]) < 0) agregar_('parametros', { clave: p[0], valor: p[1], descripcion: p[2] }); });
   const chapas = leer_('chapas').filas.map(f => f.chapa);
-  lista_(prop_('CHAPAS_INICIALES')).map(normChapa_).filter(c => c.length >= 5 && chapas.indexOf(c) < 0).forEach(c => { agregar_('chapas', { chapa: c, tipo: 'patron', titular: 'Dirección', nota: 'Cargada en la instalación', activo: 'si', agregado_por: 'instalación', agregado_en: iso_(Date.now()) }); console.log('Chapa patrón cargada: ' + fmtChapa_(c)); });
+  lista_(prop_('CHAPAS_INICIALES')).map(normChapa_).filter(c => c.length >= 5 && chapas.indexOf(c) < 0).forEach(c => { agregar_('chapas', { chapa: c, tipo: 'periodico', categoria: 'Director', titular: 'Dirección', estancia: '', hasta: '', nota: 'Cargada en la instalación', activo: 'si', agregado_por: 'instalación', agregado_en: iso_(Date.now()) }); console.log('Chapa periódica cargada (Director, sin plazo): ' + fmtChapa_(c)); });
   if (!leer_('usuarios').filas.some(f => f.rol === 'admin' && si_(f.activo))) {
     const token = tokenNuevo_(); agregar_('usuarios', { id: nuevoId_('u'), nombre: prop_('ADMIN_NOMBRE') || 'Administrador', rol: 'admin', telefono: '', idioma: 'es', estancias: '*', avisos: 'si', porton: '', token_hash: hashToken_(token), token_pista: token.slice(-4), activo: 'si', nota: 'Primer administrador', creado_en: iso_(Date.now()), creado_por: 'instalación', ultimo_acceso: '' });
     console.log('=== TOKEN DEL ADMINISTRADOR (aparece solo esta vez; guárdelo): ' + token + ' ===');

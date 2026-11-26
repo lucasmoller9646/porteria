@@ -20,10 +20,10 @@ E.ejecutar('instalar');
 const lineaTok = E.logs.filter(l => /TOKEN DEL ADMINISTRADOR/.test(l))[0]; assert(lineaTok, 'instalar muestra el token');
 const ADMIN = /: ([A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}) ===/.exec(lineaTok)[1];
 assert.deepStrictEqual(E.disparadores.sort(), ['mantenimientoDiario', 'tic']);
-assert.strictEqual(E.tabla('chapas')[0].chapa, 'ZZZZ999'); assert.strictEqual(E.tabla('chapas')[0].tipo, 'patron');
+assert.strictEqual(E.tabla('chapas')[0].chapa, 'ZZZZ999'); assert.strictEqual(E.tabla('chapas')[0].tipo, 'periodico'); assert.strictEqual(E.tabla('chapas')[0].categoria, 'Director'); assert.strictEqual(E.tabla('chapas')[0].hasta, '');
 E.logs.length = 0; E.ejecutar('instalar'); assert(!E.logs.some(l => /TOKEN DEL ADMIN/.test(l)), 'la segunda instalación no crea otro admin'); assert.strictEqual(E.tabla('usuarios').length, 1); assert.strictEqual(E.tabla('chapas').length, 1);
 assert(!JSON.stringify(E.tabla('usuarios')).includes(ADMIN.replace(/-/g, '')), 'el token no queda en claro en la planilla');
-paso('instalar: planilla, disparadores, chapa patrón y administrador (token solo en el registro)');
+paso('instalar: planilla, disparadores, chapa periódico y administrador (token solo en el registro)');
 
 /* sesión */
 assert.strictEqual(E.post({ accion: 'ping' }).ok, true);
@@ -133,27 +133,58 @@ const m7 = mov({ chapa: 'OFF 700', hora_tel_ms: E.reloj.ahora() - 25 * 60000, en
 const m8 = mov({ chapa: 'RLJ 800', hora_tel_ms: E.reloj.ahora() - 3 * 3600000 - 60000, enviado_ms: E.reloj.ahora() - 3 * 3600000 }); r = E.post({ accion: 'entrada', token: P1, mov: m8, fotos: { vehiculo: JPG } }); v = r.vivo.filter(x => x.id === m8.id)[0]; assert(Math.abs(v.entrada_ms - (E.reloj.ahora() - 60000)) < 3000, 'reloj del teléfono atrasado 3 h: se corrige');
 paso('hora del teléfono: vale para lo cargado sin señal y se corrige si el reloj está mal');
 
-/* patrón */
-assert(/no está en la lista/.test(E.post({ accion: 'paso_patron', token: P1, pid: id('p'), chapa: 'OFF700', porton: 'Arroyito' }).error)); assert(!E.post({ accion: 'paso_patron', token: ADMIN, pid: id('p'), chapa: 'ZZZZ999', porton: 'Arroyito' }).ok);
+/* periódico */
+assert(/no está en la lista/.test(E.post({ accion: 'paso_periodico', token: P1, pid: id('p'), chapa: 'OFF700', porton: 'Arroyito' }).error)); assert(!E.post({ accion: 'paso_periodico', token: ADMIN, pid: id('p'), chapa: 'ZZZZ999', porton: 'Arroyito' }).ok);
 const waAntes = E.tabla('whatsapp').length; const pp1 = id('p');
-r = E.post({ accion: 'paso_patron', token: P1, pid: pp1, chapa: 'zzzz 999', porton: 'Arroyito' }); assert(r.ok && r.sentido === 'entrada' && r.titular === 'Dirección'); v = r.vivo.filter(x => x.id === r.mov_id)[0]; assert(v.patron === 'si' && v.estado === 'adentro');
-r = E.post({ accion: 'paso_patron', token: P1, pid: pp1, chapa: 'ZZZZ999', porton: 'Arroyito' }); assert(r.repetido && r.sentido === 'entrada'); assert.strictEqual(E.tabla('vivo').filter(x => x.chapa === 'ZZZZ999').length, 1);
-E.avanzar(90 * 60000); r = E.post({ accion: 'paso_patron', token: P2, pid: id('p'), chapa: 'ZZZZ999', porton: 'Azotey' }); assert(r.sentido === 'salida'); v = r.vivo.filter(x => x.chapa === 'ZZZZ999')[0]; assert(v.estado === 'salio' && v.minutos === '90' && v.salida_porton === 'Azotey');
-r = E.post({ accion: 'paso_patron', token: P2, pid: id('p'), chapa: 'ZZZZ999', porton: 'Azotey' }); assert(r.sentido === 'entrada'); const idPat = r.mov_id;
-r = E.post({ accion: 'patron_corregir', token: P2, id: idPat, sentido: 'salida', porton: 'Azotey' }); assert(r.ok && r.sentido === 'salida'); v = r.vivo.filter(x => x.id === idPat)[0]; assert(v.estado === 'salio' && v.alertas === 'salida_sin_entrada' && !v.entrada_ms && v.salida_ms);
-r = E.post({ accion: 'paso_patron', token: P1, pid: id('p'), chapa: 'ZZZZ999', porton: 'Arroyito' }); assert(r.sentido === 'entrada');
-r = E.post({ accion: 'paso_patron', token: P1, pid: id('p'), chapa: 'ZZZZ999', porton: 'Arroyito' }); assert(r.sentido === 'salida'); const idSal = r.mov_id;
-r = E.post({ accion: 'patron_corregir', token: P1, id: idSal, sentido: 'entrada', porton: 'Arroyito' }); assert(r.sentido === 'entrada' && r.mov_id !== idSal); assert(r.vivo.filter(x => x.chapa === 'ZZZZ999' && x.estado === 'adentro').length === 1);
-assert.strictEqual(E.tabla('whatsapp').length, waAntes, 'el patrón no genera avisos');
+r = E.post({ accion: 'paso_periodico', token: P1, pid: pp1, chapa: 'zzzz 999', porton: 'Arroyito' }); assert(r.ok && r.sentido === 'entrada' && r.titular === 'Dirección' && r.categoria === 'Director'); v = r.vivo.filter(x => x.id === r.mov_id)[0]; assert(v.periodico === 'si' && v.estado === 'adentro');
+r = E.post({ accion: 'paso_periodico', token: P1, pid: pp1, chapa: 'ZZZZ999', porton: 'Arroyito' }); assert(r.repetido && r.sentido === 'entrada'); assert.strictEqual(E.tabla('vivo').filter(x => x.chapa === 'ZZZZ999').length, 1);
+E.avanzar(90 * 60000); r = E.post({ accion: 'paso_periodico', token: P2, pid: id('p'), chapa: 'ZZZZ999', porton: 'Azotey' }); assert(r.sentido === 'salida'); v = r.vivo.filter(x => x.chapa === 'ZZZZ999')[0]; assert(v.estado === 'salio' && v.minutos === '90' && v.salida_porton === 'Azotey');
+r = E.post({ accion: 'paso_periodico', token: P2, pid: id('p'), chapa: 'ZZZZ999', porton: 'Azotey' }); assert(r.sentido === 'entrada'); const idPat = r.mov_id;
+r = E.post({ accion: 'periodico_corregir', token: P2, id: idPat, sentido: 'salida', porton: 'Azotey' }); assert(r.ok && r.sentido === 'salida'); v = r.vivo.filter(x => x.id === idPat)[0]; assert(v.estado === 'salio' && v.alertas === 'salida_sin_entrada' && !v.entrada_ms && v.salida_ms);
+r = E.post({ accion: 'paso_periodico', token: P1, pid: id('p'), chapa: 'ZZZZ999', porton: 'Arroyito' }); assert(r.sentido === 'entrada');
+r = E.post({ accion: 'paso_periodico', token: P1, pid: id('p'), chapa: 'ZZZZ999', porton: 'Arroyito' }); assert(r.sentido === 'salida'); const idSal = r.mov_id;
+r = E.post({ accion: 'periodico_corregir', token: P1, id: idSal, sentido: 'entrada', porton: 'Arroyito' }); assert(r.sentido === 'entrada' && r.mov_id !== idSal); assert(r.vivo.filter(x => x.chapa === 'ZZZZ999' && x.estado === 'adentro').length === 1);
+assert.strictEqual(E.tabla('whatsapp').length, waAntes, 'el periódico no genera avisos');
 r = E.post({ accion: 'sync', token: VY, rev: 'x' }); assert.deepStrictEqual(r.chapas, [], 'el visor no recibe la lista de chapas');
-paso('patrón: pasa sin datos, alterna entrada/salida, se puede corregir el sentido, sin avisos');
+paso('periódico: pasa sin datos, alterna entrada/salida, se puede corregir el sentido, sin avisos');
+
+/* periódicos con categoría, estancia y plazo */
+const hoyS = E.post({ accion: 'sync', token: ADMIN, rev: 'x' }).config.hoy; const masDias = n => new Date(new Date(hoyS + 'T12:00:00Z').getTime() + n * 86400000).toISOString().slice(0, 10);
+assert(/ya pasó/.test(E.post({ accion: 'chapa_guardar', token: ADMIN, chapa: 'FUN 111', tipo: 'periodico', hasta: masDias(-1) }).error)); assert(/no es válida/.test(E.post({ accion: 'chapa_guardar', token: ADMIN, chapa: 'FUN 111', tipo: 'periodico', hasta: '31/12/2026' }).error));
+r = E.post({ accion: 'chapa_guardar', token: ADMIN, chapa: 'fun 111', tipo: 'periodico', categoria: 'Funcionario', titular: 'Carlos Tractorista', estancia: 'Itavera', hasta: masDias(2) }); assert(r.ok, r.error);
+let cf = r.chapas.filter(c => c.chapa === 'FUN111')[0]; assert(cf.tipo === 'periodico' && cf.categoria === 'Funcionario' && cf.estancia === 'Itavera' && cf.hasta === masDias(2) && cf.titular === 'Carlos Tractorista');
+r = E.post({ accion: 'chapa_guardar', token: ADMIN, chapa: 'VET 222', tipo: 'periodico', categoria: 'Veterinario', titular: 'Dra. Ana' }); assert(r.chapas.filter(c => c.chapa === 'VET222')[0].categoria === 'Veterinario' && r.chapas.filter(c => c.chapa === 'VET222')[0].hasta === '');
+r = E.post({ accion: 'paso_periodico', token: P1, pid: id('p'), chapa: 'FUN111', porton: 'Arroyito' }); assert(r.ok && r.sentido === 'entrada' && r.categoria === 'Funcionario'); v = r.vivo.filter(x => x.chapa === 'FUN111')[0]; assert(v.periodico === 'si' && v.destino === 'Itavera' && v.motivo_detalle === 'Funcionario' && v.conductor_nombre === 'Carlos Tractorista');
+assert.strictEqual(E.post({ accion: 'historial', token: VY, destino: 'Itavera', periodico: 'si' }).filas.length, 1);
+r = E.post({ accion: 'paso_periodico', token: P2, pid: id('p'), chapa: 'FUN111', porton: 'Azotey' }); assert(r.sentido === 'salida');
+E.avanzar(3 * 86400000); // pasó el plazo: deja de valer como periódico
+r = E.post({ accion: 'paso_periodico', token: P1, pid: id('p'), chapa: 'FUN111', porton: 'Arroyito' }); assert(!r.ok && /venció/.test(r.error));
+assert.strictEqual(E.post({ accion: 'vehiculo', token: P1, chapa: 'FUN111' }).lista, null); assert(E.post({ accion: 'sync', token: P1, rev: 'x' }).chapas.some(c => c.chapa === 'FUN111'), 'el vencido sigue en la lista para que el admin lo renueve');
+const mfun = mov({ chapa: 'FUN111', destino: 'Itavera', motivo: 'Trabajo' }); r = E.post({ accion: 'entrada', token: P1, mov: mfun, fotos: { vehiculo: JPG } }); v = r.vivo.filter(x => x.id === mfun.id)[0]; assert(v.periodico === '' && v.estado === 'adentro', 'vencido: entra como cualquier vehículo'); assert.strictEqual(E.tabla('whatsapp').filter(w => w.mov_id === mfun.id && w.evento === 'ingreso').length, 2);
+E.post({ accion: 'salida', token: P1, sal_id: id('s'), id: mfun.id, personas_salida: 3, porton: 'Arroyito' });
+r = E.post({ accion: 'chapa_guardar', token: ADMIN, chapa: 'FUN111', tipo: 'periodico', categoria: 'Funcionario', titular: 'Carlos Tractorista', estancia: 'Itavera', hasta: '' }); assert(r.ok); assert.strictEqual(E.tabla('chapas').filter(c => c.chapa === 'FUN111').length, 1, 'renovar no duplica');
+r = E.post({ accion: 'paso_periodico', token: P1, pid: id('p'), chapa: 'FUN111', porton: 'Arroyito' }); assert(r.ok && r.sentido === 'entrada'); E.post({ accion: 'paso_periodico', token: P1, pid: id('p'), chapa: 'FUN111', porton: 'Arroyito' });
+paso('periódicos: categoría, titular, estancia y plazo; al vencer vuelve a registrarse como cualquiera; se renueva sin duplicar');
+
+/* reingreso de un vehículo conocido, miniatura y maquinaria */
+hist = E.tabla('movimientos_' + anio).filter(x => x.id === m1.id)[0]; assert(hist.foto_mini && hist.foto_mini !== hist.foto_vehiculo, 'la miniatura queda guardada para el historial');
+r = E.post({ accion: 'foto', token: VY, id: hist.foto_mini }); assert(r.ok && r.imagen === MINI);
+r = E.post({ accion: 'vehiculo', token: P1, chapa: 'BFGH921' }); const ult = r.visitas[0]; assert(ult.conductor_ci === '4123456' && ult.foto_ci === fotoC && ult.destino === 'Ypoti' && ult.motivo === 'Proveedor' && ult.otras_personas === '2' && ult.carga === 'si');
+const mre = mov({ reingreso: true }); r = E.post({ accion: 'entrada', token: P1, mov: mre, fotos: { vehiculo: JPG } }); v = r.vivo.filter(x => x.id === mre.id)[0]; assert(v.reingreso === 'si' && v.foto_ci === fotoC && v.foto_vehiculo && v.foto_vehiculo !== fotoV, 'misma cédula: vale la foto anterior; la foto del vehículo es la de hoy');
+E.post({ accion: 'salida', token: P1, sal_id: id('s'), id: mre.id, personas_salida: 3, porton: 'Arroyito' });
+const mre2 = mov({ reingreso: true, conductor_ci: '9999999', conductor_nombre: 'Otro Conductor' }); r = E.post({ accion: 'entrada', token: P1, mov: mre2, fotos: { vehiculo: JPG } }); assert.strictEqual(r.vivo.filter(x => x.id === mre2.id)[0].foto_ci, '', 'otro conductor: no hereda la cédula');
+E.post({ accion: 'salida', token: P1, sal_id: id('s'), id: mre2.id, personas_salida: 3, porton: 'Arroyito' });
+const mmaq = mov({ chapa: '', tipo: 'maquinaria', descripcion: 'Tractor John Deere con rastra', destino: 'Guayevi', motivo: 'Trabajo', otras_personas: 0, carga: 'no', carga_detalle: '' }); r = E.post({ accion: 'entrada', token: P1, mov: mmaq, fotos: { vehiculo: JPG } }); v = r.vivo.filter(x => x.id === mmaq.id)[0]; assert(v.tipo === 'maquinaria' && v.sin_chapa === 'si' && v.descripcion === 'Tractor John Deere con rastra');
+assert(/Maquinaria agrícola sin chapa \(Tractor John Deere con rastra\)/.test(E.tabla('whatsapp').filter(w => w.mov_id === mmaq.id)[0].vars));
+E.post({ accion: 'salida', token: P1, sal_id: id('s'), id: mmaq.id, personas_salida: 1, porton: 'Arroyito' });
+paso('reingreso: reutiliza la cédula del mismo conductor; miniatura para el historial; maquinaria agrícola sin chapa');
 
 /* chapas: solo el admin; observada */
-assert(!E.post({ accion: 'chapa_guardar', token: P1, chapa: 'ZZZ999', tipo: 'patron' }).ok); assert(!E.post({ accion: 'chapa_guardar', token: VY, chapa: 'ZZZ999', tipo: 'patron' }).ok);
-r = E.post({ accion: 'chapa_guardar', token: ADMIN, chapa: 'obs 123', tipo: 'observado', nota: 'cazadores furtivos' }); assert(r.ok && r.chapas.length === 2);
+assert(!E.post({ accion: 'chapa_guardar', token: P1, chapa: 'ZZZ999', tipo: 'periodico' }).ok); assert(!E.post({ accion: 'chapa_guardar', token: VY, chapa: 'ZZZ999', tipo: 'periodico' }).ok);
+r = E.post({ accion: 'chapa_guardar', token: ADMIN, chapa: 'obs 123', tipo: 'observado', nota: 'cazadores furtivos' }); assert(r.ok && r.chapas.length === 4);
 const m9 = mov({ chapa: 'OBS123', destino: 'De paso', motivo: 'De paso', sin_documento: true, conductor_nombre: '', conductor_ci: '' }); r = E.post({ accion: 'entrada', token: P1, mov: m9, fotos: { vehiculo: JPG } }); v = r.vivo.filter(x => x.id === m9.id)[0]; assert.strictEqual(v.alertas, 'chapa_observada,sin_documento');
 wa = E.tabla('whatsapp').filter(w => w.mov_id === m9.id); assert(wa.length === 4 && wa.every(w => w.evento === 'novedad') && /cazadores furtivos/.test(wa[0].vars) && /sin nombre registrado/.test(wa[0].vars));
-r = E.post({ accion: 'chapa_borrar', token: ADMIN, chapa: 'OBS123' }); assert(r.ok && r.chapas.length === 1); assert(!E.post({ accion: 'chapa_borrar', token: P1, chapa: 'ZZZZ999' }).ok);
+r = E.post({ accion: 'chapa_borrar', token: ADMIN, chapa: 'OBS123' }); assert(r.ok && r.chapas.length === 3); assert(!E.post({ accion: 'chapa_borrar', token: P1, chapa: 'ZZZZ999' }).ok);
 paso('chapas: solo el administrador las carga; la chapa en observación avisa');
 
 /* entrada repetida y salida sin entrada */
@@ -167,15 +198,15 @@ r = E.post({ accion: 'salida', token: P1, sal_id: id('s'), id: m11.id, personas_
 paso('entrada repetida cierra la anterior; salida sin entrada queda marcada; bicicleta y peatón sin chapa');
 
 /* consultas */
-r = E.post({ accion: 'vehiculo', token: P1, chapa: 'bfgh921' }); assert(r.ok && r.indice.visitas === 1 && r.indice.ultimo_conductor === 'Juan Carlos Pérez Gómez' && r.indice.ultima_ci === '4123456' && r.visitas.length === 1 && !r.abierto);
+r = E.post({ accion: 'vehiculo', token: P1, chapa: 'bfgh921' }); assert(r.ok && r.indice.visitas === 3 && r.indice.ultimo_conductor === 'Otro Conductor' && r.indice.ultima_ci === '9999999' && r.visitas.length === 3 && !r.abierto);
 r = E.post({ accion: 'vehiculo', token: P1, chapa: 'OFF700' }); assert(r.indice.visitas === 2 && r.abierto && r.abierto.id === m10.id && r.visitas.length === 2);
-r = E.post({ accion: 'vehiculo', token: P1, chapa: 'ZZZZ999' }); assert(r.lista.tipo === 'patron'); assert.strictEqual(E.post({ accion: 'vehiculo', token: VY, chapa: 'ZZZZ999' }).lista, null);
+r = E.post({ accion: 'vehiculo', token: P1, chapa: 'ZZZZ999' }); assert(r.lista.tipo === 'periodico'); assert.strictEqual(E.post({ accion: 'vehiculo', token: VY, chapa: 'ZZZZ999' }).lista, null);
 r = E.post({ accion: 'historial', token: VY }); const total = r.total; assert(r.ok && total === E.tabla('movimientos_' + anio).length && r.filas.length === total); assert(r.filas[0].entrada_ms >= r.filas[r.filas.length - 1].entrada_ms || true);
-r = E.post({ accion: 'historial', token: VY, destino: 'Itavera' }); assert(r.filas.length === 2 && r.filas.every(f => f.destino === 'Itavera'));
+r = E.post({ accion: 'historial', token: VY, destino: 'Itavera' }); assert(r.filas.length >= 2 && r.filas.every(f => f.destino === 'Itavera'));
 r = E.post({ accion: 'historial', token: VY, q: 'pérez' }); assert(r.filas.length >= 2 && r.filas.every(f => /PÉREZ/i.test(f.conductor_nombre)));
-r = E.post({ accion: 'historial', token: VY, q: '4123456', patron: 'no' }); assert(r.filas.length >= 1 && r.filas.every(f => f.conductor_ci === '4123456'));
+r = E.post({ accion: 'historial', token: VY, q: '4123456', periodico: 'no' }); assert(r.filas.length >= 1 && r.filas.every(f => f.conductor_ci === '4123456'));
 r = E.post({ accion: 'historial', token: VY, alerta: 'paso_demora' }); assert.strictEqual(r.filas.length, 2);
-r = E.post({ accion: 'historial', token: VY, patron: 'si' }); assert(r.filas.length >= 3 && r.filas.every(f => f.patron === 'si'));
+r = E.post({ accion: 'historial', token: VY, periodico: 'si' }); assert(r.filas.length >= 3 && r.filas.every(f => f.periodico === 'si'));
 r = E.post({ accion: 'historial', token: VY, porton: 'Azotey', estado: 'salio' }); assert(r.filas.every(f => f.estado === 'salio' && (f.entrada_porton === 'Azotey' || f.salida_porton === 'Azotey')));
 r = E.post({ accion: 'historial', token: VY, limite: 3 }); assert(r.filas.length === 3 && r.mas && r.total === total); const r2 = E.post({ accion: 'historial', token: VY, limite: 3, saltar: 3 }); assert(r2.filas.length === 3 && r2.filas[0].id !== r.filas[0].id);
 r = E.post({ accion: 'historial', token: VY, desde: '2099-01-01' }); assert.strictEqual(r.filas.length, 0);

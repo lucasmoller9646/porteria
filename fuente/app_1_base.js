@@ -2,7 +2,7 @@
 'use strict';
 const APP_VERSION = '__VERSION__';
 const ZONA = 'America/Asuncion';
-const TIPOS = [['camioneta', 'Camioneta', '🛻'], ['auto', 'Auto', '🚗'], ['camion', 'Camión', '🚚'], ['moto', 'Moto', '🏍️'], ['bicicleta', 'Bicicleta', '🚲'], ['a_pie', 'A pie', '🚶'], ['tractor', 'Tractor o máquina', '🚜'], ['otro', 'Otro', '❔']];
+const TIPOS = [['camioneta', 'Camioneta', '🛻'], ['auto', 'Auto', '🚗'], ['camion', 'Camión', '🚚'], ['moto', 'Moto', '🏍️'], ['bicicleta', 'Bicicleta', '🚲'], ['a_pie', 'A pie', '🚶'], ['maquinaria', 'Maquinaria agrícola', '🚜'], ['otro', 'Otro', '❔']];
 const TIPO = {}; TIPOS.forEach(t => TIPO[t[0]] = { txt: t[1], ico: t[2] });
 const MOTIVOS = ['Trabajo', 'Proveedor o servicio', 'Entrega o retiro de carga', 'Visita', 'Conocer', 'Vecino', 'Otro'];
 const ROL_TXT = { admin: 'Administrador', portero: 'Portero', visor: 'Visualizador' };
@@ -50,7 +50,7 @@ const idb = (() => {
 let cfg = Object.assign({ endpoint: '', tema: 'dark', porton: '', disp: '' }, ls.get('por.cfg', {}));
 if (!cfg.disp) { cfg.disp = nuevoId('d'); ls.set('por.cfg', cfg); }
 let ses = ls.get('por.ses', null);
-const D_VACIO = () => ({ rev: '', vivo: [], chapas: [], params: { limite_paso_min: 40, horas_visita_larga: 12 }, config: { estancias: ['Ypoti', 'Itavera', 'Guayevi'], paso: 'De paso', portones: ['Arroyito', 'Azotey'], ia: false }, desfase: 0, ultSync: 0 });
+const D_VACIO = () => ({ rev: '', vivo: [], chapas: [], params: { limite_paso_min: 40, horas_visita_larga: 12 }, config: { estancias: ['Ypoti', 'Itavera', 'Guayevi'], paso: 'De paso', portones: ['Arroyito', 'Azotey'], categorias: ['Director', 'Funcionario', 'Proveedor habitual', 'Vecino', 'Otro'], ia: false }, desfase: 0, ultSync: 0 });
 let D = Object.assign(D_VACIO(), ls.get('por.datos', {}));
 let cola = []; let serieDatos = 0;
 const guardarCfg = () => ls.set('por.cfg', cfg);
@@ -61,12 +61,16 @@ const esPortero = () => rol() === 'portero', esAdmin = () => rol() === 'admin';
 const porton = () => cfg.porton || (ses && ses.usuario && ses.usuario.porton) || '';
 const PASO = () => D.config.paso;
 const limiteMs = () => (D.params.limite_paso_min || 40) * 60000;
-const claseDestino = m => m.patron === 'si' ? 'd-patron' : m.destino === PASO() ? 'd-paso' : m.destino ? 'd-' + m.destino : '';
-const chapaLista = c => D.chapas.filter(x => x.chapa === c)[0] || null;
+const claseDestino = m => m.periodico === 'si' ? 'd-periodico' : m.destino === PASO() ? 'd-paso' : m.destino ? 'd-' + m.destino : '';
+const fmtFecha = d => String(d || '').slice(0, 10).split('-').reverse().join('/');
+/* Una chapa periódica con el plazo vencido deja de valer: ese vehículo vuelve a registrarse como cualquier otro. */
+const vigente = c => c.tipo !== 'periodico' || !c.hasta || c.hasta >= fmtDia(ahora());
+const chapaLista = c => D.chapas.filter(x => x.chapa === c && vigente(x))[0] || null;
+const chapaVencida = c => D.chapas.filter(x => x.chapa === c && !vigente(x))[0] || null;
 
 /* La base viva que ve la pantalla = lo que mandó el servidor + lo que este teléfono todavía no pudo enviar. */
 let vivoCache = null, vivoSerie = -1;
-function movDeCola(it) { const m = it.cuerpo.mov, o = Number(m.otras_personas) || 0; return Object.assign({}, m, { estado: 'adentro', chapa: normChapa(m.chapa), patron: '', personas: String(o + 1), otras_personas: String(o), carga: m.carga ? 'si' : 'no', entrada_ms: m.hora_tel_ms + (D.desfase || 0), entrada_porton: m.porton, entrada_por: ses ? ses.usuario.nombre : '', alertas: '', salida_ms: 0, sin_chapa: normChapa(m.chapa) ? '' : 'si', sin_documento: m.sin_documento ? 'si' : '', _pend: true }); }
+function movDeCola(it) { const m = it.cuerpo.mov, o = Number(m.otras_personas) || 0; return Object.assign({}, m, { estado: 'adentro', chapa: normChapa(m.chapa), periodico: '', personas: String(o + 1), otras_personas: String(o), carga: m.carga ? 'si' : 'no', entrada_ms: m.hora_tel_ms + (D.desfase || 0), entrada_porton: m.porton, entrada_por: ses ? ses.usuario.nombre : '', alertas: '', salida_ms: 0, sin_chapa: normChapa(m.chapa) ? '' : 'si', sin_documento: m.sin_documento ? 'si' : '', _pend: true }); }
 function vivo() {
   if (vivoCache && vivoSerie === serieDatos) return vivoCache;
   const filas = D.vivo.slice();
@@ -74,12 +78,12 @@ function vivo() {
     if (it.error) return; const c = it.cuerpo;
     if (it.tipo === 'entrada') { if (!filas.some(f => f.id === c.mov.id)) filas.push(movDeCola(it)); }
     else if (it.tipo === 'salida') { const i = filas.findIndex(f => f.estado === 'adentro' && (c.id ? f.id === c.id : f.chapa && f.chapa === normChapa(c.chapa))); if (i >= 0) filas[i] = Object.assign({}, filas[i], { estado: 'salio', salida_ms: c.hora_tel_ms + (D.desfase || 0), salida_porton: c.porton, personas_salida: String(c.personas_salida), _pend: true }); }
-    else if (it.tipo === 'patron') { const ch = normChapa(c.chapa); const i = filas.findIndex(f => f.estado === 'adentro' && f.chapa === ch); if (i >= 0) filas[i] = Object.assign({}, filas[i], { estado: 'salio', salida_ms: c.hora_tel_ms + (D.desfase || 0), salida_porton: c.porton, _pend: true }); else filas.push({ id: c.pid, estado: 'adentro', patron: 'si', chapa: ch, tipo: 'camioneta', destino: '', motivo: 'Patrón', entrada_ms: c.hora_tel_ms + (D.desfase || 0), entrada_porton: c.porton, alertas: '', salida_ms: 0, _pend: true }); }
+    else if (it.tipo === 'periodico') { const ch = normChapa(c.chapa); const i = filas.findIndex(f => f.estado === 'adentro' && f.chapa === ch); if (i >= 0) filas[i] = Object.assign({}, filas[i], { estado: 'salio', salida_ms: c.hora_tel_ms + (D.desfase || 0), salida_porton: c.porton, _pend: true }); else { const l = chapaLista(ch) || {}; filas.push({ id: c.pid, estado: 'adentro', periodico: 'si', chapa: ch, tipo: 'camioneta', destino: l.estancia || '', motivo: 'Periódico', motivo_detalle: l.categoria || '', conductor_nombre: l.titular || '', entrada_ms: c.hora_tel_ms + (D.desfase || 0), entrada_porton: c.porton, alertas: '', salida_ms: 0, _pend: true }); } }
   });
   vivoCache = filas; vivoSerie = serieDatos; return filas;
 }
 const adentro = () => vivo().filter(m => m.estado === 'adentro');
-const enAlerta = m => m.estado === 'adentro' && m.patron !== 'si' && m.destino === PASO() && ahora() - m.entrada_ms > limiteMs();
+const enAlerta = m => m.estado === 'adentro' && m.periodico !== 'si' && m.destino === PASO() && ahora() - m.entrada_ms > limiteMs();
 const abiertoPorChapa = c => c ? adentro().filter(m => m.chapa === c)[0] || null : null;
 const movPorId = id => vivo().filter(m => m.id === id)[0] || null;
 
@@ -128,7 +132,7 @@ window.addEventListener('online', () => { pintarRed(); enviarCola(); sincronizar
 window.addEventListener('offline', pintarRed);
 
 /* ---------- cola de envío: nada de lo registrado se pierde si no hay señal ---------- */
-const ACCION = { entrada: 'entrada', salida: 'salida', patron: 'paso_patron' };
+const ACCION = { entrada: 'entrada', salida: 'salida', periodico: 'paso_periodico' };
 const alEnviar = {}; // id de la cola → función que recibe la respuesta del servidor (para la pantalla que está esperando)
 async function encolar(tipo, cuerpo, id) { const it = { id: id, tipo: tipo, cuerpo: cuerpo, creado: Date.now(), intentos: 0 }; cola.push(it); serieDatos++; try { await idb.set('cola', it.id, it); } catch (e) { toast('No se pudo guardar en el teléfono: anote este registro en papel'); } pintarRed(); enviarCola(); return it; }
 async function quitarDeCola(id) { cola = cola.filter(x => x.id !== id); serieDatos++; try { await idb.del('cola', id); } catch (e) {} }
@@ -159,12 +163,45 @@ function comprimir(archivo, lado, calidad) {
     img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('No se pudo leer la foto')); }; img.src = url; });
 }
 function achicar(dataUrl, lado, calidad) { return new Promise(res => { const img = new Image(); img.onload = () => { const s = Math.min(1, lado / Math.max(img.naturalWidth, img.naturalHeight)); const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.naturalWidth * s)); c.height = Math.max(1, Math.round(img.naturalHeight * s)); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', calidad)); }; img.onerror = () => res(''); img.src = dataUrl; }); }
-/* Abre la cámara del teléfono y devuelve la foto ya achicada (o null si se canceló). */
-function sacarFoto() {
-  return new Promise(res => { const inp = $('#camara'); inp.value = ''; let listo = false;
-    inp.onchange = async () => { if (listo) return; listo = true; const f = inp.files && inp.files[0]; if (!f) return res(null); try { res(await comprimir(f, 1600, .82)); } catch (e) { toast(e.message); res(null); } };
-    inp.oncancel = () => { if (!listo) { listo = true; res(null); } };
-    inp.click(); });
+/* Cámara dentro del app, con un dibujo de guía para encuadrar. Devuelve la foto ya achicada (o null si se canceló).
+   Si el teléfono no deja abrir la cámara dentro del app, ofrece la cámara del propio teléfono (sin guía). */
+const TRAZO = 'fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="9 7"';
+const GUIAS = {
+  auto: { txt: 'De frente: que se vean la chapa y las personas que van adentro', svg: '<svg viewBox="0 0 300 240" aria-hidden="true"><g ' + TRAZO + '><path d="M70 96 L90 40 Q94 30 106 30 L194 30 Q206 30 210 40 L230 96"/><rect x="38" y="96" width="224" height="92" rx="18"/><path d="M84 92 L100 46 L200 46 L216 92 Z"/><rect x="20" y="86" width="20" height="13" rx="4"/><rect x="260" y="86" width="20" height="13" rx="4"/><rect x="52" y="112" width="42" height="20" rx="8"/><rect x="206" y="112" width="42" height="20" rx="8"/><rect x="112" y="150" width="76" height="24" rx="3"/><rect x="52" y="188" width="34" height="26" rx="7"/><rect x="214" y="188" width="34" height="26" rx="7"/><circle cx="122" cy="68" r="9"/><path d="M106 90 Q122 74 138 90"/><circle cx="178" cy="68" r="9"/><path d="M162 90 Q178 74 194 90"/></g><text x="150" y="167" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" font-family="sans-serif">CHAPA</text></svg>' },
+  doc: { txt: 'La cédula entera dentro del marco, sin reflejos', svg: '<svg viewBox="0 0 300 240" aria-hidden="true"><g ' + TRAZO + '><rect x="22" y="38" width="256" height="162" rx="12"/><rect x="40" y="68" width="62" height="78" rx="5"/><path d="M122 80 H250 M122 104 H250 M122 128 H210"/></g></svg>' },
+  libre: { txt: 'Que se vea entero, con las personas', svg: '<svg viewBox="0 0 300 240" aria-hidden="true"><g ' + TRAZO + ' stroke-dasharray="none"><path d="M24 62 V24 H62 M238 24 H276 V62 M276 178 V216 H238 M62 216 H24 V178"/></g></svg>' }
+};
+let camCerrar = null;
+function sacarFoto(guia) {
+  const g = GUIAS[guia] || GUIAS.libre;
+  return new Promise(res => {
+    const el = document.createElement('div'); el.className = 'cam'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Cámara');
+    el.innerHTML = '<video playsinline autoplay muted></video><div class="cam-guia">' + g.svg + '</div><div class="cam-txt">' + h(g.txt) + '</div><div class="cam-est" role="status"><span class="spin"></span> Abriendo la cámara…</div><div class="cam-pie"><button type="button" class="cam-b" data-c="cancelar">Cancelar</button><button type="button" class="cam-disp" data-c="disparar" aria-label="Sacar la foto" disabled></button><button type="button" class="cam-b" data-c="luz" style="visibility:hidden">Luz</button></div>';
+    document.body.appendChild(el);
+    let stream = null, hecho = false, luz = false; const video = $('video', el), est = $('.cam-est', el);
+    const cerrar = v => { if (hecho) return; hecho = true; try { if (stream) stream.getTracks().forEach(t => t.stop()); } catch (e) {} el.remove(); camCerrar = null; res(v); };
+    camCerrar = () => cerrar(null);
+    const sinCamara = msg => { est.innerHTML = '<p>' + h(msg) + '</p><button type="button" class="btn primary" data-c="archivo">Usar la cámara del teléfono</button>'; };
+    const porArchivo = () => { const inp = $('#camara'); inp.value = ''; inp.onchange = async () => { const f = inp.files && inp.files[0]; if (!f) return; try { cerrar(await comprimir(f, 1600, .82)); } catch (e) { toast(e.message); } }; inp.click(); };
+    el.addEventListener('click', async e => {
+      const b = e.target.closest('[data-c]'); if (!b) return; const c = b.dataset.c;
+      if (c === 'cancelar') cerrar(null);
+      else if (c === 'archivo') porArchivo();
+      else if (c === 'luz') { luz = !luz; try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: luz }] }); b.classList.toggle('on', luz); } catch (err) {} }
+      else if (c === 'disparar') {
+        const w0 = video.videoWidth, h0 = video.videoHeight; if (!w0 || !h0) return;
+        const k = Math.min(1, 1600 / Math.max(w0, h0)); const cv = document.createElement('canvas'); cv.width = Math.round(w0 * k); cv.height = Math.round(h0 * k); cv.getContext('2d').drawImage(video, 0, 0, cv.width, cv.height);
+        cerrar(cv.toDataURL('image/jpeg', .82));
+      }
+    });
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { sinCamara('Este teléfono no deja abrir la cámara dentro del app.'); return; }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }).then(st => {
+      if (hecho) { st.getTracks().forEach(t => t.stop()); return; }
+      stream = st; video.srcObject = st;
+      video.onloadedmetadata = () => { video.play().catch(() => {}); est.remove(); $('.cam-disp', el).disabled = false;
+        try { const cap = st.getVideoTracks()[0].getCapabilities ? st.getVideoTracks()[0].getCapabilities() : {}; if (cap.torch) $('[data-c="luz"]', el).style.visibility = 'visible'; } catch (e) {} };
+    }).catch(() => sinCamara('No se pudo abrir la cámara dentro del app (falta el permiso o está en uso).'));
+  });
 }
 const fotosMem = new Map();
 async function fotoGuardar(id, data) { fotosMem.set(id, data); try { await idb.set('fotos', id, { t: Date.now(), d: data }); } catch (e) {} }
@@ -176,14 +213,19 @@ async function fotoTraer(id) {
   return null;
 }
 async function podarFotos() { try { const ks = await idb.claves('fotos'); if (ks.length < 260) return; const todas = []; for (const k of ks) { const v = await idb.get('fotos', k); todas.push([k, (v && v.t) || 0]); } todas.sort((a, b) => a[1] - b[1]); for (const x of todas.slice(0, todas.length - 180)) await idb.del('fotos', x[0]); } catch (e) {} }
-/* Pone en la página las fotos que se piden con data-foto="id" (primero las del teléfono, si no las del servidor). */
+/* Pone en la página las fotos que se piden con data-foto="id" (primero las del teléfono, si no las del servidor).
+   Las de las tarjetas se cargan recién cuando entran en pantalla y de a cuatro, para no saturar al servidor. */
+const colaFotos = []; let fotosActivas = 0;
+function ponerFoto(el, d) {
+  if (d) { if (el.tagName === 'IMG') { el.src = d; el.classList.remove('hidden'); const ph = el.nextElementSibling; if (ph && ph.classList.contains('fotoph')) ph.remove(); } else { el.style.backgroundImage = 'url(' + d + ')'; el.textContent = ''; } }
+  else { const ph = el.nextElementSibling; if (ph && ph.classList.contains('fotoph')) ph.textContent = navigator.onLine ? 'La foto no está disponible' : 'Sin señal: la foto se verá al volver la conexión'; }
+}
+function atenderFotos() { while (fotosActivas < 4 && colaFotos.length) { const el = colaFotos.shift(); if (!el.isConnected) continue; fotosActivas++; fotoTraer(el.dataset.foto).then(d => { if (el.isConnected) ponerFoto(el, d); }, () => {}).then(() => { fotosActivas--; atenderFotos(); }); } }
+const obsFotos = ('IntersectionObserver' in window) ? new IntersectionObserver(es => { es.forEach(e => { if (e.isIntersecting) { obsFotos.unobserve(e.target); colaFotos.push(e.target); } }); atenderFotos(); }, { rootMargin: '300px' }) : null;
 function cargarFotos(raiz) {
-  $$('[data-foto]', raiz || document).forEach(async el => {
-    const id = el.dataset.foto; if (!id || el.dataset.cargada) return; el.dataset.cargada = '1';
-    const d = await fotoTraer(id); if (!el.isConnected) return;
-    if (d) { if (el.tagName === 'IMG') { el.src = d; el.classList.remove('hidden'); const ph = el.nextElementSibling; if (ph && ph.classList.contains('fotoph')) ph.remove(); } else el.style.backgroundImage = 'url(' + d + ')'; }
-    else { const ph = el.nextElementSibling; if (ph && ph.classList.contains('fotoph')) ph.textContent = navigator.onLine ? 'La foto no está disponible' : 'Sin señal: la foto se verá al volver la conexión'; }
-  });
+  $$('[data-foto]', raiz || document).forEach(el => { if (!el.dataset.foto || el.dataset.cargada) return; el.dataset.cargada = '1';
+    if (fotosMem.has(el.dataset.foto)) ponerFoto(el, fotosMem.get(el.dataset.foto)); else if (obsFotos && el.tagName !== 'IMG') obsFotos.observe(el); else colaFotos.push(el); });
+  atenderFotos();
 }
 
 /* ---------- navegación ---------- */
@@ -198,8 +240,9 @@ function ir(nombre, args) { pila.push({ nombre: nombre, args: args || {} }); try
 function reemplazar(nombre, args) { pila[pila.length - 1] = { nombre: nombre, args: args || {} }; pintar(); }
 function raiz(nombre, args) { pila.length = 0; pila.push({ nombre: nombre, args: args || {} }); pintar(); }
 function volver() { if (pila.length > 1) { pila.pop(); pintar(); } }
-window.addEventListener('popstate', () => { if ($('.visor')) { $('.visor').remove(); return; } if ($('.modal')) { cerrarModal(); return; } const v = vistaActual(); const def = v && VISTAS[v.nombre]; if (def && def.alSalir && !def.alSalir(v.args)) { try { history.pushState({}, ''); } catch (e) {} return; } volver(); });
-function alCambiarDatos() { const v = vistaActual(); if (!v) return; const def = VISTAS[v.nombre]; if (def.alCambiar) def.alCambiar(v.args || {}); pintarNav(); revisarAlertas(); }
+const quedarse = () => { try { history.pushState({}, ''); } catch (e) {} };
+window.addEventListener('popstate', () => { if (camCerrar) { camCerrar(); quedarse(); return; } if ($('.visor')) { $('.visor').remove(); quedarse(); return; } if ($('.modal')) { cerrarModal(); quedarse(); return; } const v = vistaActual(); const def = v && VISTAS[v.nombre]; if (def && def.alSalir && !def.alSalir(v.args)) { try { history.pushState({}, ''); } catch (e) {} return; } volver(); });
+function alCambiarDatos() { const v = vistaActual(); if (!v) return; const def = VISTAS[v.nombre]; if (def.alCambiar) def.alCambiar(v.args || {}); pintarNav(); revisarAlertas(); cargarFotos(); }
 const TABS = () => [esPortero() ? ['porton', 'Portón', '🚧'] : null, ['adentro', 'Adentro', '📋'], ['historial', 'Historial', '🗂️'], ['mas', 'Más', '☰']].filter(Boolean);
 function pintarNav() {
   const nav = $('#nav'); if (!ses) { nav.classList.add('hidden'); return; } nav.classList.remove('hidden');
@@ -215,6 +258,7 @@ function pintarCabecera() {
 ACC.tab = el => { const t = el.dataset.tab; const v = vistaActual(); const def = v && VISTAS[v.nombre]; if (def && def.alSalir && !def.alSalir(v.args)) return; raiz(t); };
 ACC.volver = () => { const v = vistaActual(); const def = v && VISTAS[v.nombre]; if (def && def.alSalir && !def.alSalir(v.args)) return; volver(); };
 ACC['ver-foto'] = async el => { const src = el.dataset.src || (el.tagName === 'IMG' ? el.src : '') || (el.dataset.foto ? await fotoTraer(el.dataset.foto) : ''); if (src) verFoto(src); };
+ACC['ver-foto-id'] = async el => { const d = await fotoTraer(el.dataset.id); if (d) verFoto(d); else toast('La foto no está disponible ahora'); };
 ACC['cerrar-modal'] = cerrarModal;
 ACC['elegir-porton'] = () => {
   modal('<div class="stack"><h2>¿En qué portón está de guardia?</h2><p class="hint">Queda guardado en este teléfono. Cada entrada y salida se registra con el portón elegido.</p>' + D.config.portones.map(p => '<button type="button" class="btn big' + (porton() === p ? ' primary' : '') + '" data-a="fijar-porton" data-p="' + h(p) + '">🚧 ' + h(p) + '</button>').join('') + '</div>');

@@ -6,19 +6,19 @@ function filtrarVivo() {
   return vivo().filter(m => {
     if (AF.dest === 'alerta') { if (!enAlerta(m)) return false; }
     else { if (AF.salidos ? m.estado !== 'salio' : m.estado !== 'adentro') return false;
-      if (AF.dest === 'patron') { if (m.patron !== 'si') return false; } else if (AF.dest !== 'todos' && (m.patron === 'si' || m.destino !== AF.dest)) return false; }
+      if (AF.dest === 'periodico') { if (m.periodico !== 'si') return false; } else if (AF.dest !== 'todos' && m.destino !== AF.dest) return false; }
     if (AF.motivo && m.motivo !== AF.motivo) return false;
     if (q && !((qc && String(m.chapa || '').indexOf(qc) >= 0) || String(m.conductor_nombre || '').toUpperCase().indexOf(q) >= 0 || (qc && String(m.conductor_ci || '').indexOf(qc) >= 0))) return false;
     return true;
   }).sort((a, b) => AF.salidos && AF.dest !== 'alerta' ? (b.salida_ms || 0) - (a.salida_ms || 0) : (enAlerta(b) - enAlerta(a)) || (a.entrada_ms || 0) - (b.entrada_ms || 0));
 }
 function cuentaVivo() {
-  const a = adentro(), visitas = a.filter(m => m.patron !== 'si'); const pers = visitas.reduce((s, m) => s + (Number(m.personas) || 0), 0);
+  const a = adentro(), visitas = a.filter(m => m.periodico !== 'si'); const pers = visitas.reduce((s, m) => s + (Number(m.personas) || 0), 0);
   return '<div><b>' + visitas.length + '</b><span>Visitas</span></div><div><b>' + pers + '</b><span>Personas</span></div><div><b>' + visitas.filter(m => m.destino === PASO()).length + '</b><span>De paso</span></div><div class="' + (a.some(enAlerta) ? 'al' : '') + '"><b>' + a.filter(enAlerta).length + '</b><span>En alerta</span></div>';
 }
 function listaVivo() { const l = filtrarVivo(); return l.length ? l.map(m => tarjetaMov(m)).join('') : '<div class="card center muted">' + (AF.dest === 'alerta' ? 'No hay vehículos de paso con demora.' : AF.salidos ? 'Nadie salió en las últimas 24 horas con ese filtro.' : 'No hay nadie adentro con ese filtro.') + '</div>'; }
-const chipsDest = () => { const a = adentro(); const n = d => d === 'todos' ? a.length : d === 'patron' ? a.filter(m => m.patron === 'si').length : d === 'alerta' ? a.filter(enAlerta).length : a.filter(m => m.patron !== 'si' && m.destino === d).length;
-  return [['todos', 'Todos']].concat(D.config.estancias.map(e => [e, e]), [[PASO(), 'De paso'], ['patron', 'Patrón'], ['alerta', '⚠ Alerta']]).map(x => '<button type="button" class="chip sm' + (AF.dest === x[0] ? ' on' : '') + '" aria-pressed="' + (AF.dest === x[0]) + '" data-a="ad-dest" data-v="' + h(x[0]) + '">' + h(x[1]) + (AF.salidos && x[0] !== 'alerta' ? '' : ' · ' + n(x[0])) + '</button>').join(''); };
+const chipsDest = () => { const a = adentro(); const n = d => d === 'todos' ? a.length : d === 'periodico' ? a.filter(m => m.periodico === 'si').length : d === 'alerta' ? a.filter(enAlerta).length : a.filter(m => m.destino === d).length;
+  return [['todos', 'Todos']].concat(D.config.estancias.map(e => [e, e]), [[PASO(), 'De paso'], ['periodico', 'Periódicos'], ['alerta', '⚠ Alerta']]).map(x => '<button type="button" class="chip sm' + (AF.dest === x[0] ? ' on' : '') + '" aria-pressed="' + (AF.dest === x[0]) + '" data-a="ad-dest" data-v="' + h(x[0]) + '">' + h(x[1]) + (AF.salidos && x[0] !== 'alerta' ? '' : ' · ' + n(x[0])) + '</button>').join(''); };
 VISTAS.adentro = {
   html: a => {
     if (a.filtro) { AF.dest = a.filtro; AF.salidos = false; a.filtro = ''; }
@@ -66,14 +66,14 @@ ACC['adm-anular'] = el => pedirMotivo('Anular el registro', 'El registro deja de
 ACC['adm-cerrar'] = el => pedirMotivo('Cerrar sin salida', 'Para un vehículo que ya salió y al que no se le registró la salida. Queda marcado como cerrado por administración.', 'Cerrar', async t => { const r = await pedir({ accion: 'cerrar', id: el.dataset.id, motivo: t }); aplicarEstado(r); toast('Registro cerrado'); pintar(true); });
 
 /* ================= historial ================= */
-const HF = { desde: '', hasta: '', destino: '', alerta: '', porton: '', patron: 'no', q: '', filas: null, total: 0, mas: false, cargando: false, error: '' };
+const HF = { desde: '', hasta: '', destino: '', alerta: '', porton: '', periodico: 'no', q: '', filas: null, total: 0, mas: false, cargando: false, error: '' };
 const diaMenos = n => fmtDia(ahora() - n * 86400000);
 function resumenHist() {
   if (HF.cargando && !HF.filas) return '<div class="card"><span class="spin"></span> Buscando…</div>';
   if (HF.error) return '<div class="card bad"><div class="aviso">' + h(HF.error) + '</div></div>';
   if (!HF.filas) return ''; const f = HF.filas;
   if (!f.length) return '<div class="card center muted">No hay registros con ese filtro.</div>';
-  const pers = f.reduce((s, m) => s + (m.patron === 'si' ? 0 : Number(m.personas) || 0), 0), al = f.filter(m => m.alertas).length;
+  const pers = f.reduce((s, m) => s + (m.periodico === 'si' ? 0 : Number(m.personas) || 0), 0), al = f.filter(m => m.alertas).length;
   return '<p class="small muted">' + HF.total + (HF.total === 1 ? ' registro' : ' registros') + (HF.mas ? ' (se muestran ' + f.length + ')' : '') + ' · ' + pers + ' personas ingresaron · ' + al + ' con alerta</p>' +
     f.map(m => { DET[m.id] = m; return tarjetaMov(m); }).join('') +
     (HF.mas ? '<button type="button" class="btn" data-a="hi-mas">' + (HF.cargando ? '<span class="spin"></span> ' : '') + 'Cargar más</button>' : '') +
@@ -81,7 +81,7 @@ function resumenHist() {
 }
 async function buscarHistorial(mas) {
   if (HF.cargando) return; HF.cargando = true; HF.error = ''; if (!mas) HF.filas = null; const cont = $('#hi-res'); if (cont) cont.innerHTML = resumenHist();
-  try { const r = await pedir({ accion: 'historial', desde: HF.desde, hasta: HF.hasta, destino: HF.destino, alerta: HF.alerta, porton: HF.porton, patron: HF.patron, q: HF.q.trim(), limite: 100, saltar: mas ? HF.filas.length : 0 }, { timeout: 60000 });
+  try { const r = await pedir({ accion: 'historial', desde: HF.desde, hasta: HF.hasta, destino: HF.destino, alerta: HF.alerta, porton: HF.porton, periodico: HF.periodico, q: HF.q.trim(), limite: 100, saltar: mas ? HF.filas.length : 0 }, { timeout: 60000 });
     HF.filas = mas ? HF.filas.concat(r.filas) : r.filas; HF.total = r.total; HF.mas = r.mas; }
   catch (e) { HF.error = navigator.onLine ? e.message : 'Sin señal: el historial se consulta con conexión.'; }
   HF.cargando = false; const c2 = $('#hi-res'); if (c2) { c2.innerHTML = resumenHist(); cargarFotos(c2); }
@@ -93,7 +93,7 @@ VISTAS.historial = {
     return '<div class="stack"><form class="stack tight" data-s="hi-buscar"><div class="chips"><button type="button" class="chip sm" data-a="hi-rango" data-d="0">Hoy</button><button type="button" class="chip sm" data-a="hi-rango" data-d="1">Desde ayer</button><button type="button" class="chip sm" data-a="hi-rango" data-d="6">7 días</button><button type="button" class="chip sm" data-a="hi-rango" data-d="29">30 días</button></div>' +
       '<div class="row nw"><label class="f"><span>Desde</span><input type="date" data-i="hi" data-k="desde" value="' + h(HF.desde) + '"></label><label class="f"><span>Hasta</span><input type="date" data-i="hi" data-k="hasta" value="' + h(HF.hasta) + '"></label></div>' +
       '<div class="row nw">' + sel('destino', [['', 'Todo destino']].concat(D.config.estancias.map(e => [e, e]), [[PASO(), 'De paso']])) + sel('porton', [['', 'Los dos portones']].concat(D.config.portones.map(p => [p, p]))) + '</div>' +
-      '<div class="row nw">' + sel('alerta', [['', 'Con y sin alerta'], ['cualquiera', 'Solo con alerta']].concat(Object.keys(ALERTA_TXT).map(k => [k, ALERTA_TXT[k]]))) + sel('patron', [['no', 'Sin los patrones'], ['', 'Todos'], ['si', 'Solo patrones']]) + '</div>' +
+      '<div class="row nw">' + sel('alerta', [['', 'Con y sin alerta'], ['cualquiera', 'Solo con alerta']].concat(Object.keys(ALERTA_TXT).map(k => [k, ALERTA_TXT[k]]))) + sel('periodico', [['no', 'Sin los periódicos'], ['', 'Todos'], ['si', 'Solo periódicos']]) + '</div>' +
       '<input type="search" data-i="hi" data-k="q" placeholder="Chapa, nombre o cédula" aria-label="Chapa, nombre o cédula" value="' + h(HF.q) + '"><button type="submit" class="btn primary">Buscar</button></form>' +
       '<div id="hi-res" class="stack tight">' + resumenHist() + '</div></div>';
   },
@@ -104,7 +104,7 @@ ACC['hi-buscar'] = () => buscarHistorial(false);
 ACC['hi-mas'] = () => buscarHistorial(true);
 ACC['hi-rango'] = el => { HF.desde = diaMenos(Number(el.dataset.d)); HF.hasta = fmtDia(ahora()); HF.filas = null; pintar(true); };
 ACC['hi-csv'] = () => {
-  const cols = ['fecha', 'entrada_en', 'salida_en', 'estado', 'patron', 'chapa', 'tipo', 'descripcion', 'destino', 'motivo', 'motivo_detalle', 'conductor_nombre', 'conductor_ci', 'personas', 'personas_salida', 'carga', 'carga_detalle', 'entrada_porton', 'salida_porton', 'minutos', 'alertas', 'entrada_por', 'salida_por', 'salida_obs', 'revisado', 'id'];
+  const cols = ['fecha', 'entrada_en', 'salida_en', 'estado', 'periodico', 'chapa', 'tipo', 'descripcion', 'destino', 'motivo', 'motivo_detalle', 'conductor_nombre', 'conductor_ci', 'personas', 'personas_salida', 'carga', 'carga_detalle', 'entrada_porton', 'salida_porton', 'minutos', 'alertas', 'entrada_por', 'salida_por', 'salida_obs', 'revisado', 'id'];
   const esc = v => { let s = String(v === undefined || v === null ? '' : v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const csv = '﻿' + cols.join(';') + '\n' + HF.filas.map(m => cols.map(c => esc(m[c])).join(';')).join('\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = 'porteria_' + HF.desde + '_' + HF.hasta + '.csv'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
@@ -117,7 +117,7 @@ VISTAS.vehiculo = {
     const r = VEH[a.chapa]; const cab = '<button type="button" class="back" data-a="volver">← Volver</button><div class="center"><span class="placa xl">' + h(fmtChapa(a.chapa)) + '</span></div>';
     if (!r) return '<div class="stack">' + cab + '<div class="card" id="veh-carga"><span class="spin"></span> Buscando las visitas…</div></div>';
     const x = r.indice;
-    return '<div class="stack">' + cab + (r.lista ? '<div class="card ' + (r.lista.tipo === 'patron' ? 'ok' : 'bad') + '"><b>' + (r.lista.tipo === 'patron' ? 'Chapa de patrón' : 'Chapa en observación') + '</b>' + (r.lista.titular ? ' · ' + h(r.lista.titular) : '') + (r.lista.nota ? '<br><span class="small">' + h(r.lista.nota) + '</span>' : '') + '</div>' : '') +
+    return '<div class="stack">' + cab + (r.lista ? '<div class="card ' + (r.lista.tipo === 'periodico' ? 'ok' : 'bad') + '"><b>' + (r.lista.tipo === 'periodico' ? 'Chapa de periódico' : 'Chapa en observación') + '</b>' + (r.lista.titular ? ' · ' + h(r.lista.titular) : '') + (r.lista.nota ? '<br><span class="small">' + h(r.lista.nota) + '</span>' : '') + '</div>' : '') +
       (x ? '<dl class="datos"><dt>Visitas</dt><dd><b>' + x.visitas + '</b></dd><dt>Primera vez</dt><dd>' + h(String(x.primera_vez || '').slice(0, 10).split('-').reverse().join('/')) + '</dd><dt>Último conductor</dt><dd>' + h(x.ultimo_conductor || '—') + (x.ultima_ci ? ' · CI ' + h(x.ultima_ci) : '') + '</dd>' + (x.ultima_descripcion ? '<dt>Vehículo</dt><dd>' + h(x.ultima_descripcion) + '</dd>' : '') + '</dl>' : '') +
       '<h3>Últimas visitas' + (r.total > r.visitas.length ? ' (' + r.visitas.length + ' de ' + r.total + ')' : '') + '</h3>' + (r.visitas.length ? r.visitas.map(m => { DET[m.id] = m; return tarjetaMov(m); }).join('') : '<div class="card center muted">Sin visitas registradas.</div>') + '</div>';
   },

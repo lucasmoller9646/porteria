@@ -4,7 +4,7 @@ App de campo para los porteros de guardia de los dos portones que comparten las 
 
 Sigue la misma receta de los otros apps de campo (Registro de manejo, Orden de compra, Maquinaria): un PWA que funciona sin señal y un servidor en Google Apps Script con su propia planilla y su propia carpeta de Drive.
 
-- **Versión**: app 1.0.0 · servidor 1.0.0
+- **Versión**: app 1.1.0 · servidor 1.1.0
 - **App**: `index.html`, `sw.js`, `manifest.webmanifest`, `config.json`, iconos (se arman con `python3 build.py` desde `fuente/`)
 - **Servidor**: `servidor/porteria.gs` (un solo archivo; no contiene claves, chapas ni teléfonos)
 - **Pruebas**: `pruebas/` (el servidor real corre sobre un emulador de Apps Script; el app se prueba en Chrome)
@@ -17,31 +17,45 @@ Cada persona entra con un **código de acceso personal** (12 caracteres, tipo `X
 |---|---|
 | **Portero** | Es el único que registra entradas y salidas. Ve la base viva y el historial. |
 | **Visualizador** | Ve todo (base viva, historial, fotos) y no registra nada. Es el papel de los directores. |
-| **Administrador** | Ve todo; carga usuarios, chapas de patrón y en observación, y parámetros; puede anular un registro o cerrarlo sin salida. No registra entradas ni salidas. |
+| **Administrador** | Ve todo; carga usuarios, periódicos y chapas en observación, y parámetros; puede anular un registro o cerrarlo sin salida. No registra entradas ni salidas. |
 
 ## Qué hace el portero
 
-La pantalla del portón empieza por un solo campo: la **chapa**. Al escribirla (o leerla con una foto), el app decide solo.
+La pantalla del portón empieza por un solo campo: **primero, la chapa**. Al escribirla, el app decide solo.
 
-1. **Es una chapa de patrón**: pantalla verde «PATRÓN · ABRIR EL PORTÓN», sin preguntar nada. Queda el registro del paso (entrada o salida, según el último paso; el portero puede corregir el sentido).
+1. **Es un periódico**: pantalla verde «PERIÓDICO · ABRIR EL PORTÓN», sin foto ni datos. Queda el registro del paso (entrada o salida, según el último paso; el portero puede corregir el sentido).
 2. **Ese vehículo está adentro**: abre la **salida**. Muestra cuánto tiempo lleva adentro en días, horas, minutos y segundos (el reloj corre), la foto de la entrada, cuántas personas entraron, el conductor, la carga y el motivo. El portero cuenta cuántas salen; si no coincide, el app lo marca en rojo y pide verificar documentos y abrir el baúl.
-3. **No está adentro**: abre la **entrada**.
+3. **Ya vino antes** (vehículo conocido): abre el **reingreso**. Trae cargado todo lo de la última visita (conductor, número y foto de la cédula, tipo de vehículo, destino, motivo, personas y carga) y muestra la foto del vehículo de esa vez para comparar. El portero saca la foto de hoy y confirma con un toque. Si cambió algo, «Cambió algo» abre el formulario completo con esos datos para corregir; si maneja otra persona, pide la foto de su cédula.
+4. **Chapa nueva**: abre la **entrada** completa.
 
-Datos de la entrada:
+### La foto
 
-- **Foto del vehículo** (que se vean la chapa y las personas): la IA lee la chapa, propone el tipo de vehículo y cuenta las personas visibles. El portero verifica; si lo escrito no coincide con lo leído, el app avisa y no pisa lo que escribió el portero.
+Todo el que no es periódico se fotografía en cada entrada, de frente, con las personas adentro. La cámara se abre dentro del app con un **dibujo de guía** para encuadrar: la silueta de un vehículo de frente, con el lugar de la chapa y de los ocupantes; un marco de documento para la cédula; un marco libre para bicicletas, peatones y máquinas. La IA lee la chapa en la foto y avisa si no es la que se escribió, propone el tipo de vehículo y cuenta las personas visibles. Una miniatura de esa foto acompaña la tarjeta del vehículo en el portón, en la base viva y en el historial. Si el teléfono no deja abrir la cámara dentro del app, se ofrece la cámara del propio teléfono (sin guía).
+
+### Datos de la entrada completa
+
 - **A dónde va**: Ypoti, Itavera, Guayevi o solo de paso.
 - **Motivo** y detalle (a quién busca, qué viene a hacer).
 - **Cédula del conductor**: foto del documento; la IA completa número, nombre y apellido, y avisa si figura vencido. El portero verifica. Se puede marcar «no presentó documento».
 - **Otras personas**, **carga** (sí o no, qué lleva, foto opcional) y la **hora**, que se toma sola.
 
-Bicicletas, peatones y motos sin chapa entran por «Entra sin chapa» y salen eligiéndolos de la lista de los que están adentro. Si alguien sale y no tenía entrada, se registra como **salida sin entrada**.
+**Maquinaria agrícola** tiene su propio botón: puede tener chapa o no, y pide decir qué máquina es. Bicicletas, peatones y motos sin chapa entran por «Entra sin chapa». Todos los que no tienen chapa salen eligiéndolos de la lista de los que están adentro. Si alguien sale y no tenía entrada, se registra como **salida sin entrada**.
+
+## Periódicos
+
+Un periódico es una chapa que pasa con solo escribirla: directores, funcionarios, proveedores habituales, vecinos o la categoría que se escriba. Solo el administrador los carga (Más › Periódicos y chapas en observación), con:
+
+- **Categoría** y **de quién es**.
+- **Estancia** (opcional): si la tiene, el periódico aparece también al filtrar la base viva por esa estancia.
+- **Plazo**: sin plazo, o hasta una fecha. Pasado ese día deja de pasar solo y vuelve a registrarse como cualquier vehículo, con foto y datos; el portero ve el aviso de que el plazo venció y el administrador lo renueva editándolo.
+
+Los pasos de los periódicos quedan en el historial y en la base viva (filtro *Periódicos*), no cuentan como visitas y no generan avisos de WhatsApp.
 
 ## La inteligencia
 
 - **Base viva** (pestaña *Adentro*): visitas y personas adentro ahora, con filtros por estancia, de paso, patrón, motivo y búsqueda por chapa, nombre o cédula. También quién salió en las últimas 24 horas.
 - **De paso con demora**: quien dijo que iba de paso y no sale en **40 minutos** (parámetro) dispara una alerta en todos los teléfonos (cartel rojo, sonido, contador) y un WhatsApp a todos.
-- **Vehículo conocido**: al escribir una chapa que ya vino, el app muestra cuántas veces, cuándo fue la última, a dónde y quién manejaba, y permite reusar los datos del conductor.
+- **Vehículo conocido**: al escribir una chapa que ya vino, el app trae todo lo de la última visita y pide solo la foto de hoy y la confirmación. Con señal lo sabe por el servidor (vale para los dos portones); sin señal, por lo que registró ese teléfono.
 - **Chapa en observación**: el administrador la carga con una nota; cuando aparece, el portero ve un aviso rojo y los directores reciben la novedad.
 - **Lo que no cierra queda marcado**: personas que no coinciden, salida sin entrada, vehículo que vuelve a entrar sin haber registrado la salida, entrada sin documento, visita muy larga.
 - **Historial** con filtros por fecha, destino, portón y tipo de alerta; ficha de cada chapa con todas sus visitas; descarga en CSV para el administrador.
@@ -62,7 +76,7 @@ Salen del servidor, por la API oficial de la Meta, con tres modelos fijos (categ
 | `porteria_alerta_paso` | Un vehículo de paso supera el límite | Todos los usuarios con teléfono |
 | `porteria_novedad` | Personas que no coinciden, salida sin entrada, chapa en observación (y cada salida, si se enciende) | Directores de la estancia; todos si era de paso |
 
-Los pasos de patrón no generan avisos. La cola está en la hoja `whatsapp`: no se manda dos veces el mismo aviso, los errores pasajeros se reintentan y el resto queda anotado. Si la Meta falla, el registro del portón no se ve afectado.
+Los pasos de los periódicos no generan avisos. La cola está en la hoja `whatsapp`: no se manda dos veces el mismo aviso, los errores pasajeros se reintentan y el resto queda anotado. Si la Meta falla, el registro del portón no se ve afectado.
 
 ## Instalación
 
@@ -73,7 +87,7 @@ Los pasos de patrón no generan avisos. La cola está en la hoja `whatsapp`: no 
 
 | Propiedad | Valor |
 |---|---|
-| `CHAPAS_INICIALES` | Chapas de patrón para la instalación, separadas por coma. No van en el código porque el repositorio es público. |
+| `CHAPAS_INICIALES` | Chapas periódicas para la instalación, separadas por coma (entran como Director, sin plazo). No van en el código porque el repositorio es público. |
 | `ADMIN_NOMBRE` | Nombre del primer administrador |
 | `ANTHROPIC_API_KEY` | Clave de la API de Claude (lectura de chapa y cédula). Sin ella el app funciona igual, sin lectura automática. |
 | `WHATSAPP_TOKEN` | Token del usuario del sistema de WhatsApp |
@@ -111,7 +125,7 @@ Planilla «Portería (base de datos)»:
 | `movimientos_AAAA` | Historial: una fila por visita, con la entrada y la salida en la misma fila |
 | `vivo` | Base viva: quién está adentro y quién salió en las últimas 24 h |
 | `vehiculos` | Índice por chapa: visitas, última entrada, último conductor |
-| `chapas` | Chapas de patrón y en observación |
+| `chapas` | Periódicos (categoría, titular, estancia, plazo) y chapas en observación |
 | `usuarios` | Personas, papel, teléfono, estancias de las que reciben avisos y la firma de su código |
 | `parametros` | Límite de paso, avisos encendidos, retención de fotos de cédulas |
 | `whatsapp` | Cada aviso: destinatario, modelo, estado y error si lo hubo |
@@ -122,8 +136,8 @@ Las fotos quedan en Drive, en `fotos/AAAA-MM/DD`, y solo se ven desde el app con
 ## Pruebas
 
 ```
-node pruebas/servidor.test.js   # el servidor real sobre el emulador: 19 grupos
-node pruebas/app.test.js        # el app en Chrome contra ese servidor: 11 recorridos (necesita playwright)
+node pruebas/servidor.test.js   # el servidor real sobre el emulador: 21 grupos
+node pruebas/app.test.js        # el app en Chrome contra ese servidor, con cámara simulada: 13 recorridos (necesita playwright)
 node pruebas/local.js           # levanta el app en http://localhost:8765 con datos de prueba
 ```
 

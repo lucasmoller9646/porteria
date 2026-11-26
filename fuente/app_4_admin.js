@@ -7,7 +7,7 @@ VISTAS.mas = {
       '<div class="card lista">' + (esPortero() ? item('elegir-porton', 'Cambiar de portón', 'Ahora: ' + h(porton() || 'sin elegir')) : '') +
       item('ir-pendientes', 'Pendientes de envío', pend ? pend + ' sin enviar' + (err ? ' · ' + err + ' con error' : '') : 'Todo enviado') +
       item('tema', 'Pantalla ' + (cfg.tema === 'light' ? 'clara' : 'oscura'), 'Tocar para cambiar') + '</div>' +
-      (esAdmin() ? '<h3>Administración</h3><div class="card lista">' + item('ir-usuarios', 'Usuarios y códigos de acceso', 'Porteros, directores y quién recibe los avisos') + item('ir-chapas', 'Chapas de patrón y en observación', D.chapas.filter(c => c.tipo === 'patron').length + ' de patrón · ' + D.chapas.filter(c => c.tipo === 'observado').length + ' en observación') + item('ir-parametros', 'Límite de paso y avisos', 'De paso: ' + D.params.limite_paso_min + ' minutos') + item('ir-whatsapp', 'WhatsApp y lectura por IA', 'Estado de los avisos y de los modelos') + '</div>' : '') +
+      (esAdmin() ? '<h3>Administración</h3><div class="card lista">' + item('ir-usuarios', 'Usuarios y códigos de acceso', 'Porteros, directores y quién recibe los avisos') + item('ir-chapas', 'Periódicos y chapas en observación', D.chapas.filter(c => c.tipo === 'periodico' && vigente(c)).length + ' periódicos vigentes · ' + D.chapas.filter(c => c.tipo === 'observado').length + ' en observación') + item('ir-parametros', 'Límite de paso y avisos', 'De paso: ' + D.params.limite_paso_min + ' minutos') + item('ir-whatsapp', 'WhatsApp y lectura por IA', 'Estado de los avisos y de los modelos') + '</div>' : '') +
       '<div class="card lista">' + item('actualizar-app', 'Buscar actualización', 'Versión ' + APP_VERSION) + item('salir', 'Cerrar sesión', 'Pide de nuevo el código de acceso') + '</div></div>';
   }
 };
@@ -16,7 +16,7 @@ ACC.salir = () => { if (cola.length && !confirm('Hay ' + cola.length + ' registr
 ACC['ir-pendientes'] = () => ir('pendientes'); ACC['ir-usuarios'] = () => ir('usuarios'); ACC['ir-chapas'] = () => ir('chapas'); ACC['ir-parametros'] = () => ir('parametros'); ACC['ir-whatsapp'] = () => ir('whatsapp');
 VISTAS.pendientes = {
   html: () => '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Pendientes de envío</h2><p class="hint">Lo que se registró sin señal queda guardado en este teléfono y se envía solo cuando vuelve la conexión.</p>' +
-    (cola.length ? cola.map(it => { const c = it.cuerpo; const ch = it.tipo === 'entrada' ? c.mov.chapa : c.chapa; return '<div class="card stack tight' + (it.error ? ' bad' : '') + '"><div><b>' + ({ entrada: 'Entrada', salida: 'Salida', patron: 'Paso de patrón' })[it.tipo] + '</b> · ' + (ch ? '<span class="mono">' + h(fmtChapa(normChapa(ch))) + '</span>' : 'sin chapa') + ' · ' + fmtFechaHora(it.creado + (D.desfase || 0)) + '</div>' + (it.error ? '<div class="aviso">El servidor lo rechazó: ' + h(it.error) + '</div><div class="row nw"><button type="button" class="btn small" data-a="pend-reintentar" data-id="' + h(it.id) + '">Reintentar</button><button type="button" class="btn small danger" data-a="pend-descartar" data-id="' + h(it.id) + '">Descartar</button></div>' : '<span class="hint">Esperando conexión' + (it.intentos ? ' · ' + it.intentos + ' intento(s)' : '') + '</span>') + '</div>'; }).join('') : '<div class="card center muted">No hay nada pendiente.</div>') +
+    (cola.length ? cola.map(it => { const c = it.cuerpo; const ch = it.tipo === 'entrada' ? c.mov.chapa : c.chapa; return '<div class="card stack tight' + (it.error ? ' bad' : '') + '"><div><b>' + ({ entrada: 'Entrada', salida: 'Salida', periodico: 'Paso de periódico' })[it.tipo] + '</b> · ' + (ch ? '<span class="mono">' + h(fmtChapa(normChapa(ch))) + '</span>' : 'sin chapa') + ' · ' + fmtFechaHora(it.creado + (D.desfase || 0)) + '</div>' + (it.error ? '<div class="aviso">El servidor lo rechazó: ' + h(it.error) + '</div><div class="row nw"><button type="button" class="btn small" data-a="pend-reintentar" data-id="' + h(it.id) + '">Reintentar</button><button type="button" class="btn small danger" data-a="pend-descartar" data-id="' + h(it.id) + '">Descartar</button></div>' : '<span class="hint">Esperando conexión' + (it.intentos ? ' · ' + it.intentos + ' intento(s)' : '') + '</span>') + '</div>'; }).join('') : '<div class="card center muted">No hay nada pendiente.</div>') +
     (cola.some(x => !x.error) ? '<button type="button" class="btn" data-a="pend-enviar">Enviar ahora</button>' : '') + '</div>',
   alCambiar: () => pintar(true)
 };
@@ -72,22 +72,48 @@ function mostrarToken(u, token, enlace) {
 ACC['tok-copiar'] = async () => { try { await navigator.clipboard.writeText(tokenVisto.texto); toast('Copiado'); } catch (e) { toast('No se pudo copiar: anótelo a mano'); } };
 ACC['tok-compartir'] = async () => { if (navigator.share) { try { await navigator.share({ text: tokenVisto.texto }); } catch (e) {} } else ACC['tok-copiar'](); };
 
-/* ---------- chapas ---------- */
-let CH = { chapa: '', tipo: 'patron', titular: '', nota: '' };
+/* ---------- chapas: periódicos (pasan sin verificación) y en observación ---------- */
+const CH_VACIA = () => ({ chapa: '', tipo: 'periodico', categoria: 'Funcionario', otra: '', titular: '', estancia: '', plazo: 'sin', hasta: '', nota: '', editando: false });
+let CH = CH_VACIA();
+const plazoTxt = c => !c.hasta ? 'sin plazo' : vigente(c) ? 'hasta el ' + fmtFecha(c.hasta) : 'venció el ' + fmtFecha(c.hasta);
 VISTAS.chapas = {
-  html: () => { const fila = c => '<div class="item" style="cursor:default"><span class="placa">' + h(fmtChapa(c.chapa)) + '</span><div class="gr"><b>' + h(c.titular || (c.tipo === 'patron' ? 'Patrón' : 'En observación')) + '</b>' + (c.nota ? '<span>' + h(c.nota) + '</span>' : '') + '</div><button type="button" class="btn small danger" data-a="ch-borrar" data-chapa="' + h(c.chapa) + '">Quitar</button></div>';
-    const pat = D.chapas.filter(c => c.tipo === 'patron'), obs = D.chapas.filter(c => c.tipo === 'observado');
-    return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Chapas de patrón y en observación</h2>' +
-      '<form class="card stack" data-s="ch-guardar"><label class="f"><span>Chapa</span><input type="text" class="chapa" style="font-size:24px;min-height:56px" data-i="ch" data-k="chapa" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AAAA 123" value="' + h(CH.chapa) + '"></label>' +
-      '<div class="chips"><button type="button" class="chip' + (CH.tipo === 'patron' ? ' on' : '') + '" aria-pressed="' + (CH.tipo === 'patron') + '" data-a="ch-tipo" data-v="patron">Patrón: pasa sin verificación</button><button type="button" class="chip' + (CH.tipo === 'observado' ? ' on' : '') + '" aria-pressed="' + (CH.tipo === 'observado') + '" data-a="ch-tipo" data-v="observado">En observación: avisa</button></div>' +
-      '<label class="f"><span>' + (CH.tipo === 'patron' ? 'De quién es' : 'Por qué está en observación') + '</span><input type="text" data-i="ch" data-k="' + (CH.tipo === 'patron' ? 'titular' : 'nota') + '" maxlength="120" value="' + h(CH.tipo === 'patron' ? CH.titular : CH.nota) + '"></label><div id="ch-error" role="alert"></div><button type="submit" class="btn primary">Agregar</button></form>' +
-      '<h3>Patrón (' + pat.length + ')</h3>' + (pat.length ? '<div class="card lista">' + pat.map(fila).join('') + '</div>' : '<p class="hint">Ninguna.</p>') +
-      '<h3>En observación (' + obs.length + ')</h3>' + (obs.length ? '<div class="card lista">' + obs.map(fila).join('') + '</div>' : '<p class="hint">Ninguna. Una chapa en observación muestra un aviso rojo al portero y avisa a los directores cuando ingresa.</p>') + '</div>'; },
-  alCambiar: () => { if (!document.activeElement || !document.activeElement.matches('input')) pintar(true); }
+  html: () => {
+    const cats = D.config.categorias || ['Director', 'Funcionario', 'Otro']; const per = CH.tipo === 'periodico';
+    const fila = c => '<div class="item conacc" style="cursor:default"><span class="placa">' + h(fmtChapa(c.chapa)) + '</span><div class="gr"><b>' + h(c.titular || (c.tipo === 'periodico' ? c.categoria || 'Periódico' : 'En observación')) + '</b><span>' + (c.tipo === 'periodico' ? h([c.estancia, plazoTxt(c)].filter(Boolean).join(' · ')) : h(c.nota || '')) + '</span></div>' + (c.tipo === 'periodico' && !vigente(c) ? '<span class="tag bad">Vencido</span>' : '') + '<div class="acc"><button type="button" class="btn small" data-a="ch-editar" data-chapa="' + h(c.chapa) + '">Editar</button><button type="button" class="btn small danger" data-a="ch-borrar" data-chapa="' + h(c.chapa) + '">Quitar</button></div></div>';
+    const pers = D.chapas.filter(c => c.tipo === 'periodico'), obs = D.chapas.filter(c => c.tipo === 'observado');
+    const grupos = Array.from(new Set(pers.map(c => c.categoria || 'Otro'))).sort((a, b) => (cats.indexOf(a) < 0 ? 99 : cats.indexOf(a)) - (cats.indexOf(b) < 0 ? 99 : cats.indexOf(b)) || a.localeCompare(b));
+    return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Periódicos y chapas en observación</h2><p class="hint">Un periódico pasa con solo escribir la chapa: sin foto ni datos. Sirve para directores, funcionarios y quien entra todos los días. Puede valer sin plazo o hasta una fecha.</p>' +
+      '<form class="card stack" id="ch-form" data-s="ch-guardar"><h3>' + (CH.editando ? 'Editar ' + h(fmtChapa(CH.chapa)) : 'Agregar una chapa') + '</h3>' +
+      (CH.editando ? '' : '<label class="f"><span>Chapa</span><input type="text" class="chapa" style="font-size:24px;min-height:56px" data-i="ch" data-k="chapa" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AAAA 123" value="' + h(fmtChapa(CH.chapa)) + '"></label>') +
+      '<div class="chips"><button type="button" class="chip' + (per ? ' on' : '') + '" aria-pressed="' + per + '" data-a="ch-tipo" data-v="periodico">Periódico: pasa sin verificación</button><button type="button" class="chip' + (!per ? ' on' : '') + '" aria-pressed="' + !per + '" data-a="ch-tipo" data-v="observado">En observación: avisa</button></div>' +
+      (per ? '<div class="stack tight"><span class="lbl">Categoría</span><div class="chips">' + cats.map(c => '<button type="button" class="chip sm' + (CH.categoria === c ? ' on' : '') + '" aria-pressed="' + (CH.categoria === c) + '" data-a="ch-cat" data-v="' + h(c) + '">' + h(c) + '</button>').join('') + '</div>' + (CH.categoria === 'Otro' ? '<input type="text" data-i="ch" data-k="otra" maxlength="40" placeholder="Qué categoría (contratista, veterinario…)" aria-label="Nombre de la categoría" value="' + h(CH.otra) + '">' : '') + '</div>' +
+        '<label class="f"><span>De quién es</span><input type="text" data-i="ch" data-k="titular" maxlength="80" autocomplete="off" autocapitalize="words" value="' + h(CH.titular) + '"></label>' +
+        '<label class="f"><span>Estancia (opcional)</span><select data-i="ch" data-k="estancia"><option value="">Sin estancia fija</option>' + D.config.estancias.map(e => '<option' + (CH.estancia === e ? ' selected' : '') + '>' + h(e) + '</option>').join('') + '</select></label>' +
+        '<div class="stack tight"><span class="lbl">¿Por cuánto tiempo vale?</span><div class="chips"><button type="button" class="chip' + (CH.plazo === 'sin' ? ' on' : '') + '" aria-pressed="' + (CH.plazo === 'sin') + '" data-a="ch-plazo" data-v="sin">Sin plazo</button><button type="button" class="chip' + (CH.plazo === 'hasta' ? ' on' : '') + '" aria-pressed="' + (CH.plazo === 'hasta') + '" data-a="ch-plazo" data-v="hasta">Hasta una fecha</button></div>' +
+        (CH.plazo === 'hasta' ? '<div class="row nw"><input type="date" data-i="ch" data-k="hasta" aria-label="Vale hasta" min="' + fmtDia(ahora()) + '" value="' + h(CH.hasta) + '"><button type="button" class="chip sm" data-a="ch-dias" data-d="30" style="flex:0 0 auto">30 días</button><button type="button" class="chip sm" data-a="ch-dias" data-d="90" style="flex:0 0 auto">90 días</button></div><span class="hint">Pasado ese día deja de pasar solo y vuelve a registrarse como cualquier vehículo.</span>' : '') + '</div>'
+        : '<label class="f"><span>Por qué está en observación</span><input type="text" data-i="ch" data-k="nota" maxlength="120" value="' + h(CH.nota) + '"></label>') +
+      '<div id="ch-error" role="alert"></div><div class="row nw"><button type="submit" class="btn primary">' + (CH.editando ? 'Guardar' : 'Agregar') + '</button>' + (CH.editando ? '<button type="button" class="btn" data-a="ch-cancelar">Cancelar</button>' : '') + '</div></form>' +
+      '<h3>Periódicos (' + pers.length + ')</h3>' + (pers.length ? grupos.map(g => '<p class="lbl" style="margin-top:4px">' + h(g) + '</p><div class="card lista">' + pers.filter(c => (c.categoria || 'Otro') === g).map(fila).join('') + '</div>').join('') : '<p class="hint">Ninguno.</p>') +
+      '<h3>En observación (' + obs.length + ')</h3>' + (obs.length ? '<div class="card lista">' + obs.map(fila).join('') + '</div>' : '<p class="hint">Ninguna. Una chapa en observación muestra un aviso rojo al portero y avisa a los directores cuando ingresa.</p>') + '</div>';
+  },
+  alCambiar: () => { if (!document.activeElement || !document.activeElement.matches('input, select')) pintar(true); }
 };
 INP.ch = el => { CH[el.dataset.k] = el.dataset.k === 'chapa' ? normChapa(el.value) : el.value; };
 ACC['ch-tipo'] = el => { CH.tipo = el.dataset.v; pintar(true); };
-ACC['ch-guardar'] = async () => { const err = $('#ch-error'); err.innerHTML = ''; try { const r = await pedir({ accion: 'chapa_guardar', chapa: CH.chapa, tipo: CH.tipo, titular: CH.titular, nota: CH.nota }); CH = { chapa: '', tipo: CH.tipo, titular: '', nota: '' }; aplicarEstado(r); toast('Chapa agregada'); pintar(true); } catch (e) { err.innerHTML = '<div class="card bad"><div class="aviso">' + h(e.message) + '</div></div>'; } };
+ACC['ch-cat'] = el => { CH.categoria = el.dataset.v; pintar(true); };
+ACC['ch-plazo'] = el => { CH.plazo = el.dataset.v; pintar(true); };
+ACC['ch-dias'] = el => { CH.hasta = fmtDia(ahora() + Number(el.dataset.d) * 86400000); pintar(true); };
+ACC['ch-cancelar'] = () => { CH = CH_VACIA(); pintar(true); };
+ACC['ch-editar'] = el => { const c = D.chapas.filter(x => x.chapa === el.dataset.chapa)[0]; if (!c) return; const cats = D.config.categorias || []; const enLista = cats.indexOf(c.categoria) >= 0;
+  CH = { chapa: c.chapa, tipo: c.tipo === 'observado' ? 'observado' : 'periodico', categoria: !c.categoria ? 'Funcionario' : enLista ? c.categoria : 'Otro', otra: enLista ? '' : c.categoria || '', titular: c.titular || '', estancia: c.estancia || '', plazo: c.hasta ? 'hasta' : 'sin', hasta: c.hasta && vigente(c) ? c.hasta : '', nota: c.nota || '', editando: true };
+  pintar(); const f = $('#ch-form'); if (f) f.scrollIntoView({ block: 'start' }); };
+ACC['ch-guardar'] = async () => {
+  const err = $('#ch-error'); err.innerHTML = ''; const falla = t => { err.innerHTML = '<div class="card bad"><div class="aviso">' + h(t) + '</div></div>'; };
+  const per = CH.tipo === 'periodico'; if (per && CH.plazo === 'hasta' && !CH.hasta) return falla('Elija hasta qué fecha vale, o marque «Sin plazo».');
+  try { const r = await pedir({ accion: 'chapa_guardar', chapa: CH.chapa, tipo: CH.tipo, categoria: per ? (CH.categoria === 'Otro' ? CH.otra.trim() || 'Otro' : CH.categoria) : '', titular: per ? CH.titular : '', estancia: per ? CH.estancia : '', hasta: per && CH.plazo === 'hasta' ? CH.hasta : '', nota: per ? '' : CH.nota });
+    const editaba = CH.editando; CH = Object.assign(CH_VACIA(), { tipo: CH.tipo, categoria: CH.categoria }); aplicarEstado(r); toast(editaba ? 'Guardado' : 'Chapa agregada'); pintar(true); }
+  catch (e) { falla(e.message); }
+};
 ACC['ch-borrar'] = async el => { if (!confirm('¿Quitar la chapa ' + fmtChapa(el.dataset.chapa) + ' de la lista?')) return; try { aplicarEstado(await pedir({ accion: 'chapa_borrar', chapa: el.dataset.chapa })); toast('Chapa quitada'); pintar(true); } catch (e) { toast(e.message); } };
 
 /* ---------- parámetros ---------- */
@@ -117,9 +143,9 @@ ACC['wa-prueba'] = async el => { el.disabled = true; try { const r = await api({
 
 /* ================= actualización y arranque ================= */
 let swReg = null, actPendiente = '';
-const VISTAS_OCUPADAS = ['entrada', 'salida', 'salidasin', 'usuario'];
+const VISTAS_OCUPADAS = ['entrada', 'reingreso', 'salida', 'salidasin', 'usuario'];
 async function aplicarActualizacion() {
-  const v = vistaActual(); if (v && VISTAS_OCUPADAS.indexOf(v.nombre) >= 0) return; if ($('.modal')) return;
+  const v = vistaActual(); if (v && VISTAS_OCUPADAS.indexOf(v.nombre) >= 0) return; if ($('.modal') || camCerrar) return;
   try { sessionStorage.setItem('por.actualizado', actPendiente); } catch (e) {} try { if (swReg) await swReg.update(); } catch (e) {} location.reload();
 }
 async function buscarActualizacion(manual) {
