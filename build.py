@@ -2,7 +2,7 @@
 """Arma el app (index.html, sw.js, manifest) a partir de fuente/. Uso: python3 build.py
 La versión se cambia SOLO acá; config.json conserva la dirección del servidor que ya tenga."""
 import json, pathlib
-VERSION = '1.2.0'
+VERSION = '1.3.0'
 R = pathlib.Path(__file__).parent; F = R / 'fuente'
 css = (F / 'estilos.css').read_text(encoding='utf-8')
 js = '\n'.join((F / n).read_text(encoding='utf-8') for n in ['app_1_base.js', 'app_2_porton.js', 'app_3_vistas.js', 'app_4_admin.js'])

@@ -7,12 +7,12 @@ VISTAS.mas = {
       '<div class="card lista">' + (esPortero() ? item('elegir-porton', 'Cambiar de portón', 'Ahora: ' + h(porton() || 'sin elegir')) : '') +
       item('ir-pendientes', 'Pendientes de envío', pend ? pend + ' sin enviar' + (err ? ' · ' + err + ' con error' : '') : 'Todo enviado') +
       item('tema', 'Pantalla ' + (cfg.tema === 'light' ? 'clara' : 'oscura'), 'Tocar para cambiar') + '</div>' +
-      (esAdmin() ? '<h3>Administración</h3><div class="card lista">' + item('ir-usuarios', 'Usuarios y códigos de acceso', 'Porteros, directores y quién recibe los avisos') + item('ir-chapas', 'Periódicos y chapas en observación', D.chapas.filter(c => c.tipo === 'periodico' && vigente(c)).length + ' periódicos vigentes · ' + D.chapas.filter(c => c.tipo === 'observado').length + ' en observación') + item('ir-parametros', 'Límite de paso, avisos y fase de implementación', 'De paso: ' + D.params.limite_paso_min + ' min · implementación ' + (enFase() ? 'encendida' : 'apagada')) + item('ir-whatsapp', 'WhatsApp y lectura por IA', 'Estado de los avisos y de los modelos') + '</div>' : '') +
+      (esAdmin() ? '<h3>Administración</h3><div class="card lista">' + item('ir-usuarios', 'Usuarios y códigos de acceso', 'Porteros, directores y quién recibe los avisos') + item('ir-chapas', 'Periódicos y chapas en observación', D.chapas.filter(c => c.tipo === 'periodico' && vigente(c)).length + ' periódicos vigentes · ' + D.chapas.filter(c => c.tipo === 'observado').length + ' en observación') + item('ir-parametros', 'Tiempos límite, modo restricto y avisos', 'De paso: ' + D.params.limite_paso_min + ' min · modo restricto ' + (restricto() ? 'encendido' : 'apagado') + ' · implementación ' + (enFase() ? 'encendida' : 'apagada')) + item('ir-whatsapp', 'WhatsApp y lectura por IA', 'Estado de los avisos y de los modelos') + '</div>' : '') +
       '<div class="card lista">' + item('actualizar-app', 'Buscar actualización', 'Versión ' + APP_VERSION) + item('salir', 'Cerrar sesión', 'Pide de nuevo el código de acceso') + '</div></div>';
   }
 };
 ACC.tema = () => { cfg.tema = cfg.tema === 'light' ? 'dark' : 'light'; guardarCfg(); document.documentElement.setAttribute('data-theme', cfg.tema); pintar(true); };
-ACC.salir = () => { if (cola.length && !confirm('Hay ' + cola.length + ' registro(s) sin enviar en este teléfono. Si cierra la sesión quedan guardados y se envían cuando vuelva a entrar con el mismo código. ¿Cerrar igual?')) return; ses = null; ls.del('por.ses'); D = D_VACIO(); ls.del('por.datos'); serieDatos++; raiz('ingreso', {}); };
+ACC.salir = async () => { if (cola.length && !(await confirmar('Hay ' + cola.length + ' registro(s) sin enviar en este teléfono. Si cierra la sesión quedan guardados y se envían cuando vuelva a entrar con el mismo código. ¿Cerrar igual?', 'Cerrar sesión'))) return; VEH_IX = {}; ls.del('por.veh'); ses = null; ls.del('por.ses'); D = D_VACIO(); ls.del('por.datos'); serieDatos++; raiz('ingreso', {}); };
 ACC['ir-pendientes'] = () => ir('pendientes'); ACC['ir-usuarios'] = () => ir('usuarios'); ACC['ir-chapas'] = () => ir('chapas'); ACC['ir-parametros'] = () => ir('parametros'); ACC['ir-whatsapp'] = () => ir('whatsapp');
 VISTAS.pendientes = {
   html: () => '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Pendientes de envío</h2><p class="hint">Lo que se registró sin señal queda guardado en este teléfono y se envía solo cuando vuelve la conexión.</p>' +
@@ -22,7 +22,7 @@ VISTAS.pendientes = {
 };
 ACC['pend-enviar'] = async () => { if (!navigator.onLine) return toast('Sin señal'); esperaReintento = 8000; await enviarCola(); pintar(true); };
 ACC['pend-reintentar'] = async el => { const it = cola.filter(x => x.id === el.dataset.id)[0]; if (!it) return; delete it.error; serieDatos++; try { await idb.set('cola', it.id, it); } catch (e) {} await enviarCola(); pintar(true); };
-ACC['pend-descartar'] = async el => { if (!confirm('¿Descartar este registro? No se va a enviar.')) return; await quitarDeCola(el.dataset.id); pintarRed(); alCambiarDatos(); pintar(true); };
+ACC['pend-descartar'] = async el => { if (!(await confirmar('¿Descartar este registro? No se va a enviar.', 'Descartar'))) return; await quitarDeCola(el.dataset.id); pintarRed(); alCambiarDatos(); pintar(true); };
 
 /* ---------- usuarios ---------- */
 let US = null;
@@ -63,7 +63,7 @@ async function guardarUsuario(nuevoToken) {
   catch (e) { err.innerHTML = '<div class="card bad"><div class="aviso">' + h(e.message) + '</div></div>'; }
 }
 ACC['us-guardar'] = () => guardarUsuario(false);
-ACC['ue-token'] = () => { if (confirm('¿Generar un código nuevo para ' + UE.nombre + '? El código actual deja de funcionar en el momento.')) guardarUsuario(true); };
+ACC['ue-token'] = async () => { if (await confirmar('¿Generar un código nuevo para ' + UE.nombre + '? El código actual deja de funcionar en el momento.', 'Generar')) guardarUsuario(true); };
 let tokenVisto = null;
 function mostrarToken(u, token, enlace) {
   tokenVisto = { texto: 'Portería (Arroyito / Azotey). Hola ' + u.nombre + ': este es su código de acceso personal al app: ' + token + '\nPara entrar directo: ' + enlace + '\nNo lo comparta.', token: token };
@@ -114,22 +114,27 @@ ACC['ch-guardar'] = async () => {
     const editaba = CH.editando; CH = Object.assign(CH_VACIA(), { tipo: CH.tipo, categoria: CH.categoria }); aplicarEstado(r); toast(editaba ? 'Guardado' : 'Chapa agregada'); pintar(true); }
   catch (e) { falla(e.message); }
 };
-ACC['ch-borrar'] = async el => { if (!confirm('¿Quitar la chapa ' + fmtChapa(el.dataset.chapa) + ' de la lista?')) return; try { aplicarEstado(await pedir({ accion: 'chapa_borrar', chapa: el.dataset.chapa })); toast('Chapa quitada'); pintar(true); } catch (e) { toast(e.message); } };
+ACC['ch-borrar'] = async el => { if (!(await confirmar('¿Quitar la chapa ' + fmtChapa(el.dataset.chapa) + ' de la lista?', 'Quitar'))) return; try { aplicarEstado(await pedir({ accion: 'chapa_borrar', chapa: el.dataset.chapa })); toast('Chapa quitada'); pintar(true); } catch (e) { toast(e.message); } };
 
 /* ---------- parámetros ---------- */
-const PARAMS = [['limite_paso_min', 'Límite para los que van de paso', 'minutos', 'Pasado ese tiempo sin salir, el app alerta y se avisa por WhatsApp a todos.'], ['horas_visita_larga', 'Visita larga a una estancia', 'horas', 'A partir de ahí el app la resalta al portero en la salida. No manda aviso.'], ['retencion_ci_dias', 'Guardar las fotos de cédulas', 'días', '0 = no se borran nunca. Con un número, se borran solas pasado ese plazo.']];
-const AVISOS = [['aviso_ingresos', 'Ingreso a una estancia', 'A los directores de esa estancia, cada vez que alguien entra con destino a ella.'], ['aviso_paso', 'De paso con demora', 'A todos, cuando un vehículo de paso supera el límite.'], ['aviso_novedades', 'Novedades', 'Personas que no coinciden en la salida, salida sin entrada, chapa en observación.'], ['aviso_salidas', 'Cada salida', 'A los directores de la estancia, también cuando el vehículo sale.']];
+const PARAMS = [['limite_paso_min', 'Límite para los que van de paso', 'minutos', 'Pasado ese tiempo sin salir, el app alerta y se avisa por WhatsApp a todos.'], ['retencion_ci_dias', 'Guardar las fotos de cédulas', 'días', '0 = no se borran nunca. Con un número, se borran solas pasado ese plazo.']];
+const AVISOS = [['aviso_ingresos', 'Ingreso a una estancia', 'A los directores de esa estancia, cada vez que alguien entra con destino a ella.'], ['aviso_paso', 'De paso con demora', 'A todos, cuando un vehículo de paso supera el límite.'], ['aviso_novedades', 'Novedades', 'Tiempo límite superado, personas que no coinciden en la salida, salida sin entrada, chapa en observación.'], ['aviso_salidas', 'Cada salida', 'A los directores de la estancia, también cuando el vehículo sale.']];
 VISTAS.parametros = {
   html: () => { const p = D.params.todos || {}; const si = v => /^(si|sí|true|1)$/i.test(String(v));
     const fase = si(p.fase_implementacion === undefined ? 'si' : p.fase_implementacion);
-    return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Límite de paso y avisos</h2>' +
+    const restr = si(p.modo_restricto); const lims = D.params.limites || {};
+    return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Tiempos límite, modo restricto y avisos</h2>' +
+      '<div class="card stack tight' + (restr ? ' bad' : '') + '"><label class="check" style="align-items:flex-start"><input type="checkbox" data-a="par-aviso" data-k="modo_restricto"' + (restr ? ' checked' : '') + '><span><b>Modo restricto' + (restr ? ': encendido' : ': apagado') + '</b><br><span class="hint">Encendido: el portero tiene que fotografiar la cédula de <b>todas</b> las personas que van en el vehículo, no solo la del conductor, a la entrada y a la salida. Vale para todos menos los periódicos.</span></span></label></div>' +
       '<div class="card stack tight' + (fase ? ' warn' : '') + '"><label class="check" style="align-items:flex-start"><input type="checkbox" data-a="par-aviso" data-k="fase_implementacion"' + (fase ? ' checked' : '') + '><span><b>Fase de implementación' + (fase ? ': encendida' : ': apagada') + '</b><br><span class="hint">Encendida: se puede registrar la salida de un vehículo que no tiene entrada, o la entrada de uno que figuraba adentro, sin que genere alerta ni aviso. Sirve mientras se empieza a usar el app. Apagada: cada uno de esos casos queda con alerta y se avisa a los directores.</span></span></label></div>' +
       PARAMS.map(x => '<form class="card stack tight" data-s="par-guardar" data-k="' + x[0] + '"><label class="f"><span>' + x[1] + ' (' + x[2] + ')</span><div class="row nw"><input type="number" inputmode="numeric" min="0" step="1" name="v" value="' + h(p[x[0]]) + '"><button type="submit" class="btn auto" style="flex:0 0 auto">Guardar</button></div><span class="hint">' + x[3] + '</span></label></form>').join('') +
+      '<form class="card stack tight" data-s="par-limites"><h3>Tiempo límite por motivo de la visita</h3><p class="hint">En minutos (60 = 1 hora, 480 = 8 horas); 0 = sin límite. Cuando una visita supera su límite queda en alerta, se avisa a los directores de la estancia y, a la salida, el protocolo es obligatorio: cédula de todos, foto del baúl o de la carga y foto del frente del vehículo.</p>' +
+      MOTIVOS().map((m, i) => '<label class="f"><span>' + h(m) + '</span><input type="number" inputmode="numeric" min="0" step="1" name="m' + i + '" value="' + h(lims[m] || 0) + '"></label>').join('') + '<button type="submit" class="btn primary">Guardar los límites</button></form>' +
       '<h3>Avisos por WhatsApp</h3><div class="card stack tight">' + AVISOS.map(x => '<label class="check" style="align-items:flex-start"><input type="checkbox" data-a="par-aviso" data-k="' + x[0] + '"' + (si(p[x[0]]) ? ' checked' : '') + '><span><b>' + x[1] + '</b><br><span class="hint">' + x[2] + '</span></span></label>').join('') + '</div></div>'; }
 };
 async function guardarParam(k, v) { try { aplicarEstado(await pedir({ accion: 'param_guardar', clave: k, valor: v })); toast('Guardado'); } catch (e) { toast(e.message, 5000); pintar(true); } }
 ACC['par-guardar'] = f => guardarParam(f.dataset.k, f.elements.v.value);
-ACC['par-aviso'] = async el => { await guardarParam(el.dataset.k, el.checked ? 'si' : 'no'); if (el.dataset.k === 'fase_implementacion') pintar(true); };
+ACC['par-aviso'] = async el => { await guardarParam(el.dataset.k, el.checked ? 'si' : 'no'); if (el.dataset.k === 'fase_implementacion' || el.dataset.k === 'modo_restricto') pintar(true); };
+ACC['par-limites'] = async f => { const o = {}; MOTIVOS().forEach((m, i) => { o[m] = Number(f.elements['m' + i].value) || 0; }); await guardarParam('limites_motivo', JSON.stringify(o)); pintar(true); };
 
 /* ---------- WhatsApp ---------- */
 let WA = null;
@@ -145,7 +150,7 @@ ACC['wa-prueba'] = async el => { el.disabled = true; try { const r = await api({
 
 /* ================= actualización y arranque ================= */
 let swReg = null, actPendiente = '';
-const VISTAS_OCUPADAS = ['entrada', 'reingreso', 'salida', 'salidasin', 'usuario'];
+const VISTAS_OCUPADAS = ['entrada', 'reingreso', 'salida', 'salidasin', 'sinchapa', 'usuario'];
 async function aplicarActualizacion() {
   const v = vistaActual(); if (v && VISTAS_OCUPADAS.indexOf(v.nombre) >= 0) return; if ($('.modal') || camCerrar) return;
   try { sessionStorage.setItem('por.actualizado', actPendiente); } catch (e) {} try { if (swReg) await swReg.update(); } catch (e) {} location.reload();

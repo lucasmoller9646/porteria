@@ -153,3 +153,13 @@ node pruebas/local.js           # levanta el app en http://localhost:8765 con da
 ```
 
 Lo que las pruebas no pueden cubrir, porque depende de servicios reales: la aprobación de los modelos por la Meta, la entrega efectiva de los mensajes, la precisión de la IA con fotos reales de chapas y cédulas, y los permisos y límites de la cuenta de Google donde se instale el servidor.
+
+## Versión 1.3 (noviembre de 2026)
+
+- **Inicio del portero**: solo la chapa y el botón «Registrar vehículo sin chapa». Con la chapa, el app decide al instante con lo que tiene guardado en el teléfono (índice de vehículos que manda el servidor): periódico → pasa; figura adentro → salida; si no → entrada o reingreso. En la pantalla siguiente hay un botón para corregir («En realidad está ENTRANDO / SALIENDO»); el registro sigue y queda la alerta (salvo en fase de implementación).
+- **Sin chapa**: primero «¿Entra o sale?», después qué es (a pie, bicicleta, moto, máquina agrícola, otro).
+- **Periódicos**: salen igual que entran, con solo la chapa.
+- **Modo restricto** (parámetro del administrador): foto de la cédula de todos los ocupantes, a la entrada y a la salida.
+- **Tiempo límite por motivo** (parámetro `limites_motivo`, en minutos): al superarlo hay alerta y aviso; a la salida el protocolo es obligatorio (cédula de todos, foto del baúl o de la carga y foto del frente).
+- **Lectura por IA**: el modelo por defecto razona antes de responder y ese razonamiento cuenta en `max_tokens`; con el tope anterior (300) la respuesta llegaba vacía. Ahora el tope es amplio, se pide formato JSON fijo y el app muestra el motivo cuando la IA no puede leer. `probarIA` (desde el editor) muestra el resultado o el error completo.
+- **App**: cabecera fija con el botón de volver, escala fija (sin zoom), confirmaciones dentro del app (ya no usa los diálogos del navegador).

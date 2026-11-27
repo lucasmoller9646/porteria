@@ -4,9 +4,9 @@ const APP_VERSION = '__VERSION__';
 const ZONA = 'America/Asuncion';
 const TIPOS = [['camioneta', 'Camioneta', '🛻'], ['auto', 'Auto', '🚗'], ['camion', 'Camión', '🚚'], ['moto', 'Moto', '🏍️'], ['bicicleta', 'Bicicleta', '🚲'], ['a_pie', 'A pie', '🚶'], ['maquinaria', 'Maquinaria agrícola', '🚜'], ['otro', 'Otro', '❔']];
 const TIPO = {}; TIPOS.forEach(t => TIPO[t[0]] = { txt: t[1], ico: t[2] });
-const MOTIVOS = ['Trabajo', 'Proveedor o servicio', 'Entrega o retiro de carga', 'Visita', 'Conocer', 'Vecino', 'Otro'];
+const MOTIVOS = () => (D.config.motivos && D.config.motivos.length ? D.config.motivos : ['Trabajo', 'Proveedor o servicio', 'Descarga de materia prima', 'Entrega o retiro de carga', 'Visita', 'Paseo o conocer', 'Vecino', 'Otro']);
 const ROL_TXT = { admin: 'Administrador', portero: 'Portero', visor: 'Visualizador' };
-const ALERTA_TXT = { paso_demora: 'De paso con demora', personas_no_coinciden: 'Personas no coinciden', salida_sin_entrada: 'Salida sin entrada', sin_salida: 'Sin salida registrada', entrada_repetida: 'Ya figuraba adentro', chapa_observada: 'Chapa en observación', sin_documento: 'Sin documento', cerrado_admin: 'Cerrado por administración' };
+const ALERTA_TXT = { paso_demora: 'De paso con demora', personas_no_coinciden: 'Personas no coinciden', salida_sin_entrada: 'Salida sin entrada', sin_salida: 'Sin salida registrada', entrada_repetida: 'Ya figuraba adentro', chapa_observada: 'Chapa en observación', sin_documento: 'Sin documento', tiempo_excedido: 'Tiempo límite superado', protocolo_incompleto: 'Protocolo de salida incompleto', documentos_no_coinciden: 'Cédulas que no entraron', cerrado_admin: 'Cerrado por administración' };
 
 /* ---------- utilidades ---------- */
 const $ = (s, r) => (r || document).querySelector(s);
@@ -50,7 +50,7 @@ const idb = (() => {
 let cfg = Object.assign({ endpoint: '', tema: 'dark', porton: '', disp: '' }, ls.get('por.cfg', {}));
 if (!cfg.disp) { cfg.disp = nuevoId('d'); ls.set('por.cfg', cfg); }
 let ses = ls.get('por.ses', null);
-const D_VACIO = () => ({ rev: '', vivo: [], chapas: [], params: { limite_paso_min: 40, horas_visita_larga: 12, fase_implementacion: true }, config: { estancias: ['Ypoti', 'Itavera', 'Guayevi'], paso: 'De paso', portones: ['Arroyito', 'Azotey'], categorias: ['Director', 'Funcionario', 'Proveedor habitual', 'Vecino', 'Otro'], ia: false }, desfase: 0, ultSync: 0 });
+const D_VACIO = () => ({ rev: '', vivo: [], chapas: [], params: { limite_paso_min: 40, limites: {}, modo_restricto: false, fase_implementacion: true }, config: { estancias: ['Ypoti', 'Itavera', 'Guayevi'], paso: 'De paso', portones: ['Arroyito', 'Azotey'], categorias: ['Director', 'Funcionario', 'Proveedor habitual', 'Vecino', 'Otro'], ia: false }, desfase: 0, ultSync: 0 });
 let D = Object.assign(D_VACIO(), ls.get('por.datos', {}));
 let cola = []; let serieDatos = 0;
 const guardarCfg = () => ls.set('por.cfg', cfg);
@@ -61,6 +61,15 @@ const esPortero = () => rol() === 'portero', esAdmin = () => rol() === 'admin';
 const porton = () => cfg.porton || (ses && ses.usuario && ses.usuario.porton) || '';
 const PASO = () => D.config.paso;
 const limiteMs = () => (D.params.limite_paso_min || 40) * 60000;
+/* Tiempo que puede estar adentro: de paso, el límite de paso; a una estancia, el del motivo (0 = sin límite). Los periódicos no tienen. */
+const limiteMsDe = m => m.periodico === 'si' || !m.entrada_ms ? 0 : m.destino === PASO() ? limiteMs() : (Number((D.params.limites || {})[m.motivo]) || 0) * 60000;
+const excedido = m => { const l = limiteMsDe(m); return l > 0 && ahora() - m.entrada_ms > l; };
+const limiteTxt = m => m.destino === PASO() ? 'de paso: ' + D.params.limite_paso_min + ' min' : (m.motivo || 'visita') + ': ' + fmtMin(limiteMsDe(m) / 60000);
+const restricto = () => D.params.modo_restricto === true;
+/* Índice de vehículos conocidos: lo manda el servidor de a poco y queda en el teléfono, para decidir al instante qué pantalla abrir. */
+let VEH_IX = ls.get('por.veh', {});
+const vehDesde = () => { let m = 0; for (const k in VEH_IX) if (VEH_IX[k].am > m) m = VEH_IX[k].am; return m; };
+function guardarVeh(lista) { lista.forEach(x => { if (x && x.c) VEH_IX[x.c] = x; }); const ks = Object.keys(VEH_IX); if (ks.length > 4000) ks.sort((a, b) => VEH_IX[a].am - VEH_IX[b].am).slice(0, ks.length - 3500).forEach(k => delete VEH_IX[k]); ls.set('por.veh', VEH_IX); }
 const claseDestino = m => m.periodico === 'si' ? 'd-periodico' : m.destino === PASO() ? 'd-paso' : m.destino ? 'd-' + m.destino : '';
 const fmtFecha = d => String(d || '').slice(0, 10).split('-').reverse().join('/');
 /* Una chapa periódica con el plazo vencido deja de valer: ese vehículo vuelve a registrarse como cualquier otro. */
@@ -87,7 +96,7 @@ function vivo() {
   vivoCache = filas; vivoSerie = serieDatos; return filas;
 }
 const adentro = () => vivo().filter(m => m.estado === 'adentro');
-const enAlerta = m => m.estado === 'adentro' && m.periodico !== 'si' && m.destino === PASO() && ahora() - m.entrada_ms > limiteMs();
+const enAlerta = m => m.estado === 'adentro' && excedido(m);
 const abiertoPorChapa = c => c ? adentro().filter(m => m.chapa === c)[0] || null : null;
 const movPorId = id => vivo().filter(m => m.id === id)[0] || null;
 
@@ -96,7 +105,10 @@ let toastT = null;
 function toast(msg, ms) { let t = $('.toast'); if (!t) { t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); } t.textContent = msg; clearTimeout(toastT); toastT = setTimeout(() => t.remove(), ms || 3800); }
 function sonar() { try { if (navigator.vibrate) navigator.vibrate([250, 120, 250]); const C = window.AudioContext || window.webkitAudioContext; if (!C) return; const a = new C(); [0, .28].forEach(d => { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; o.connect(g); g.connect(a.destination); g.gain.setValueAtTime(.18, a.currentTime + d); o.start(a.currentTime + d); o.stop(a.currentTime + d + .18); }); setTimeout(() => a.close(), 900); } catch (e) {} }
 function modal(html) { cerrarModal(); const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = '<div class="hoja" role="dialog" aria-modal="true">' + html + '</div>'; m.addEventListener('click', e => { if (e.target === m) cerrarModal(); }); document.body.appendChild(m); return m; }
-function cerrarModal() { $$('.modal').forEach(m => m.remove()); }
+function cerrarModal() { $$('.modal').forEach(m => m.remove()); if (confirmarRes) { const r = confirmarRes; confirmarRes = null; r(false); } }
+/* Pregunta de sí o no dentro del app (los diálogos del navegador se pueden bloquear y dejaban trabado el botón de volver). */
+let confirmarRes = null;
+function confirmar(texto, si, no) { return new Promise(res => { modal('<div class="stack"><p>' + h(texto) + '</p><div class="row nw"><button type="button" class="btn" data-a="conf" data-v="0">' + h(no || 'Cancelar') + '</button><button type="button" class="btn primary" data-a="conf" data-v="1">' + h(si || 'Sí') + '</button></div></div>'); confirmarRes = res; }); }
 function verFoto(src) { const v = document.createElement('div'); v.className = 'visor'; v.innerHTML = '<img alt="Foto ampliada" src="' + h(src) + '">'; v.addEventListener('click', () => v.remove()); document.body.appendChild(v); }
 
 /* ---------- red y servidor ---------- */
@@ -104,7 +116,7 @@ async function api(body, opc) {
   opc = opc || {};
   if (!cfg.endpoint) throw new Error('Falta configurar la dirección del servidor');
   const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null; const to = setTimeout(() => { if (ctrl) ctrl.abort(); }, opc.timeout || 30000);
-  const cuerpo = Object.assign({ token: ses ? ses.token : undefined, appv: APP_VERSION, disp: cfg.disp }, body);
+  const cuerpo = Object.assign({ token: ses ? ses.token : undefined, appv: APP_VERSION, disp: cfg.disp, vd: vehDesde() }, body);
   try {
     const res = await fetch(cfg.endpoint, { method: 'POST', body: JSON.stringify(cuerpo), redirect: 'follow', signal: ctrl ? ctrl.signal : undefined });
     const txt = await res.text(); let j = null; try { j = JSON.parse(txt); } catch (e) { throw new Error('el servidor respondió algo inesperado (HTTP ' + res.status + ')'); }
@@ -119,6 +131,7 @@ function aplicarEstado(r) {
   if (!r || !r.ok) return;
   if (r.hora) { D.desfase = r.hora - Date.now(); D.ultSync = Date.now(); }
   if (r.usuario && ses) { const cambio = JSON.stringify(ses.usuario) !== JSON.stringify(r.usuario); ses.usuario = r.usuario; if (cambio) { ls.set('por.ses', ses); pintarCabecera(); pintarNav(); } }
+  if (r.veh && r.veh.length) guardarVeh(r.veh);
   if (!r.igual && r.vivo) { D.rev = r.rev; D.vivo = r.vivo; if (r.chapas) D.chapas = r.chapas; if (r.params) D.params = r.params; if (r.config) D.config = r.config; serieDatos++; guardarDatos(); alCambiarDatos(); }
   else guardarDatos();
 }
@@ -232,20 +245,29 @@ function cargarFotos(raiz) {
   atenderFotos();
 }
 
+/* ---------- escala fija: sin zoom con dos dedos ni con doble toque ---------- */
+['gesturestart', 'gesturechange', 'gestureend'].forEach(ev => document.addEventListener(ev, e => e.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', e => { if (e.touches && e.touches.length > 1 && !e.target.closest('.visor')) e.preventDefault(); }, { passive: false });
+let ultimoToque = 0; document.addEventListener('touchend', e => { const t = Date.now(); if (t - ultimoToque < 320 && !e.target.closest('input, textarea, select, button, [data-a]')) e.preventDefault(); ultimoToque = t; }, { passive: false });
+document.addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+
 /* ---------- navegación ---------- */
 const VISTAS = {}; const ACC = {}; const INP = {}; const pila = [];
 const vistaActual = () => pila[pila.length - 1] || null;
 function pintar(conservarScroll) {
   const v = vistaActual(); if (!v) return; const def = VISTAS[v.nombre]; const y = window.scrollY;
   $('#vista').innerHTML = def.html(v.args || {}); pintarCabecera(); pintarNav();
+  $$('#vista .back').forEach(b => b.remove()); // el botón de volver vive en la cabecera fija
   window.scrollTo(0, conservarScroll ? y : 0); if (def.listo) def.listo(v.args || {}); cargarFotos();
 }
 function ir(nombre, args) { pila.push({ nombre: nombre, args: args || {} }); try { history.pushState({ n: pila.length }, ''); } catch (e) {} pintar(); }
 function reemplazar(nombre, args) { pila[pila.length - 1] = { nombre: nombre, args: args || {} }; pintar(); }
 function raiz(nombre, args) { pila.length = 0; pila.push({ nombre: nombre, args: args || {} }); pintar(); }
-function volver() { if (pila.length > 1) { pila.pop(); pintar(); } }
+function volver() { if (pila.length > 1) { pila.pop(); pintar(); } else if (ses) raiz(tabInicial()); }
+/* Antes de dejar una pantalla con datos a medio cargar se pregunta; si se sale, la pantalla limpia lo suyo. */
+async function puedeSalir() { const v = vistaActual(); const def = v && VISTAS[v.nombre]; if (!def) return true; if (def.sucio && def.sucio(v.args) && !(await confirmar('Hay datos cargados que todavía no se registraron. ¿Descartarlos?', 'Descartar', 'Seguir cargando'))) return false; if (def.limpiar) def.limpiar(v.args); return true; }
 const quedarse = () => { try { history.pushState({}, ''); } catch (e) {} };
-window.addEventListener('popstate', () => { if (camCerrar) { camCerrar(); quedarse(); return; } if ($('.visor')) { $('.visor').remove(); quedarse(); return; } if ($('.modal')) { cerrarModal(); quedarse(); return; } const v = vistaActual(); const def = v && VISTAS[v.nombre]; if (def && def.alSalir && !def.alSalir(v.args)) { try { history.pushState({}, ''); } catch (e) {} return; } volver(); });
+window.addEventListener('popstate', () => { if (camCerrar) { camCerrar(); quedarse(); return; } if ($('.visor')) { $('.visor').remove(); quedarse(); return; } if ($('.modal')) { cerrarModal(); quedarse(); return; } const v = vistaActual(); const def = v && VISTAS[v.nombre]; if (def && def.sucio && def.sucio(v.args)) { quedarse(); ACC.volver(); return; } if (def && def.limpiar) def.limpiar(v.args); volver(); });
 function alCambiarDatos() { const v = vistaActual(); if (!v) return; const def = VISTAS[v.nombre]; if (def.alCambiar) def.alCambiar(v.args || {}); pintarNav(); revisarAlertas(); cargarFotos(); }
 const TABS = () => [esPortero() ? ['porton', 'Portón', '🚧'] : null, ['adentro', 'Adentro', '📋'], ['historial', 'Historial', '🗂️'], ['mas', 'Más', '☰']].filter(Boolean);
 function pintarNav() {
@@ -254,13 +276,16 @@ function pintarNav() {
   $('.in', nav).innerHTML = TABS().map(t => '<button type="button" data-a="tab" data-tab="' + t[0] + '" class="' + (base === t[0] ? 'on' : '') + '"' + (base === t[0] ? ' aria-current="page"' : '') + '><span class="i" aria-hidden="true">' + t[2] + '</span>' + t[1] + (t[0] === 'adentro' && nAl ? '<span class="badge">' + nAl + '</span>' : '') + '</button>').join('');
 }
 function pintarCabecera() {
-  const c = $('#cab'); if (!ses) { c.classList.add('hidden'); return; } c.classList.remove('hidden');
+  const c = $('#cab'); if (!ses) { c.classList.add('hidden'); document.body.classList.remove('con-cab'); return; } c.classList.remove('hidden');
+  document.body.classList.add('con-cab'); $('#cab-volver').classList.toggle('hidden', pila.length < 2);
   $('#cab-titulo').textContent = 'Portería'; $('#cab-quien').textContent = ses.usuario.nombre + ' · ' + (ROL_TXT[ses.usuario.rol] || '');
   const p = $('#cab-porton'); if (esPortero()) { p.classList.remove('hidden'); p.textContent = porton() ? '🚧 ' + porton() : 'Elegir portón'; } else p.classList.add('hidden');
   pintarRed();
 }
-ACC.tab = el => { const t = el.dataset.tab; const v = vistaActual(); const def = v && VISTAS[v.nombre]; if (def && def.alSalir && !def.alSalir(v.args)) return; raiz(t); };
-ACC.volver = () => { const v = vistaActual(); const def = v && VISTAS[v.nombre]; if (def && def.alSalir && !def.alSalir(v.args)) return; volver(); };
+ACC.tab = async el => { const t = el.dataset.tab; if (!(await puedeSalir())) return; raiz(t); };
+ACC.conf = el => { const r = confirmarRes; confirmarRes = null; cerrarModal(); if (r) r(el.dataset.v === '1'); };
+let volviendo = false;
+ACC.volver = async () => { if (volviendo) return; volviendo = true; try { if (await puedeSalir()) volver(); } finally { volviendo = false; } };
 ACC['ver-foto'] = async el => { const src = el.dataset.src || (el.tagName === 'IMG' ? el.src : '') || (el.dataset.foto ? await fotoTraer(el.dataset.foto) : ''); if (src) verFoto(src); };
 ACC['ver-foto-id'] = async el => { const d = await fotoTraer(el.dataset.id); if (d) verFoto(d); else toast('La foto no está disponible ahora'); };
 ACC['cerrar-modal'] = cerrarModal;
@@ -277,7 +302,7 @@ document.addEventListener('submit', e => { const f = e.target.closest('form[data
 const avisados = new Set(ls.get('por.avisados', []));
 function revisarAlertas() {
   if (!ses) return; const al = adentro().filter(enAlerta); let nuevos = 0;
-  al.forEach(m => { if (!avisados.has(m.id)) { avisados.add(m.id); nuevos++; toast('⚠ ' + (m.chapa ? fmtChapa(m.chapa) : 'Sin chapa') + ' entró de paso y lleva más de ' + D.params.limite_paso_min + ' min adentro', 7000); } });
+  al.forEach(m => { if (!avisados.has(m.id)) { avisados.add(m.id); nuevos++; toast('⚠ ' + (m.chapa ? fmtChapa(m.chapa) : 'Sin chapa') + ' superó su tiempo límite (' + limiteTxt(m) + ')', 7000); } });
   if (nuevos) { sonar(); ls.set('por.avisados', Array.from(avisados).slice(-300)); pintarNav(); const v = vistaActual(); const def = v && VISTAS[v.nombre]; if (def && def.alCambiar) def.alCambiar(v.args || {}); }
 }
 const hastaTxt = hasta => { const f = hasta - ahora(); return f > 0 ? 'le quedan ' + fmtDur(f) : 'pasó el límite hace ' + fmtDur(-f); };
@@ -292,13 +317,13 @@ setInterval(() => { if (document.visibilityState === 'visible') { sincronizar();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sincronizar(); enviarCola(); buscarActualizacion(); } });
 
 /* ---------- sesión ---------- */
-function sesionVencida(msg) { ses = null; ls.del('por.ses'); D = D_VACIO(); ls.del('por.datos'); serieDatos++; raiz('ingreso', { error: msg || 'La sesión terminó' }); }
+function sesionVencida(msg) { ses = null; ls.del('por.ses'); D = D_VACIO(); ls.del('por.datos'); VEH_IX = {}; ls.del('por.veh'); serieDatos++; raiz('ingreso', { error: msg || 'La sesión terminó' }); }
 async function entrarCon(token) {
   const t = String(token || '').trim(); if (t.replace(/[^A-Za-z0-9]/g, '').length < 10) throw new Error('Escriba el código de acceso completo');
   const previo = ses; ses = { token: t, usuario: { nombre: '', rol: '' } };
   let r; try { r = await api({ accion: 'entrar' }, { timeout: 40000, sinCorte: true }); } catch (e) { ses = previo; throw new Error('No hay conexión con el servidor: ' + e.message); }
   if (!r || !r.ok) { ses = previo; throw new Error((r && r.error) || 'No se pudo entrar'); }
-  ses = { token: t, usuario: r.usuario }; ls.set('por.ses', ses); D = D_VACIO(); aplicarEstado(r);
+  ses = { token: t, usuario: r.usuario }; ls.set('por.ses', ses); D = D_VACIO(); aplicarEstado(r); if (!D.params.limites) D.params.limites = {};
   if (r.usuario.porton && !cfg.porton) { cfg.porton = r.usuario.porton; guardarCfg(); }
 }
 function tabInicial() { return esPortero() ? 'porton' : 'adentro'; }

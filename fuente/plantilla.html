@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Portería</title>
 <meta name="description" content="Control de entradas y salidas de los portones Arroyito y Azotey · Ypoti, Itavera y Guayevi">
 <meta name="theme-color" content="#0C1710">
@@ -25,6 +25,7 @@
 <body>
 <div class="app">
   <header class="top hidden" id="cab">
+    <button type="button" class="cab-volver hidden" id="cab-volver" data-a="volver" aria-label="Volver"><span aria-hidden="true">←</span></button>
     <div class="quien"><h1 id="cab-titulo">Portería</h1><small id="cab-quien"></small></div>
     <div class="tools"><button type="button" class="pill porton hidden" id="cab-porton" data-a="elegir-porton"></button><span class="pill net" id="net" role="status">…</span></div>
   </header>

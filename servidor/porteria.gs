@@ -1,5 +1,5 @@
 /**
- * Servidor del app "Portería" · portones Arroyito y Azotey (Google Apps Script) — versión 1.2.0
+ * Servidor del app "Portería" · portones Arroyito y Azotey (Google Apps Script) — versión 1.3.0
  * Estancias: Ypoti, Itavera y Guayevi (comparten los dos portones; el camino entre ellos es público).
  *
  * Es un proyecto SEPARADO de los otros apps (Registro de manejo, Orden de compra, Maquinaria): otro proyecto de
@@ -25,8 +25,10 @@
  *   3. Chapas periódicas (directores, funcionarios…: pasan sin verificación, con plazo o sin plazo) y chapas
  *      "en observación" (avisan al portero y a los directores).
  *   4. La IA lee la chapa en la foto del vehículo y los datos en la foto de la cédula; el portero verifica.
- *   5. Alertas: vehículo "de paso" que no sale en 40 minutos (parámetro), personas que no coinciden en la salida,
- *      salida sin entrada, chapa en observación.
+ *   5. Alertas: vehículo "de paso" que no sale en 40 minutos (parámetro), visita que supera el tiempo límite de su
+ *      motivo (parámetro por motivo; a la salida exige el protocolo: cédula de todos, baúl o carga y frente),
+ *      personas que no coinciden en la salida, salida sin entrada, chapa en observación.
+ *      Modo restricto (parámetro): cédula de todos los ocupantes, a la entrada y a la salida.
  *   6. WhatsApp (modelos fijos aprobados por la Meta): ingreso a una estancia → directores de esa estancia;
  *      de paso con demora → todos. Cola en la hoja 'whatsapp'; nunca manda dos veces el mismo aviso.
  *
@@ -40,7 +42,7 @@
  * Actualización: pegar el archivo nuevo, guardar, ejecutar "instalar" (agrega hojas y columnas nuevas sin tocar los
  *   datos) y Implementar › Administrar implementaciones › lápiz › Versión "Nueva versión" › Implementar.
  */
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const CONFIG = {
   FOLDER_ID: '',           // vacío = se crea sola la carpeta CARPETA_NOMBRE en "Mi unidad" (el id queda en Propiedades)
   CARPETA_NOMBRE: 'Portería Arroyito-Azotey (base de datos)',
@@ -52,6 +54,7 @@ const CONFIG = {
   PORTONES: ['Arroyito', 'Azotey'],
   TIPOS: ['auto', 'camioneta', 'camion', 'moto', 'bicicleta', 'a_pie', 'maquinaria', 'otro'],
   CATEGORIAS: ['Director', 'Funcionario', 'Proveedor habitual', 'Vecino', 'Otro'],
+  MOTIVOS: ['Trabajo', 'Proveedor o servicio', 'Descarga de materia prima', 'Entrega o retiro de carga', 'Visita', 'Paseo o conocer', 'Vecino', 'Otro'],
   WA: { api: 'v23.0' },   // el número (WHATSAPP_PHONE_ID) y la cuenta (WHATSAPP_WABA_ID) van en Propiedades del script
   IA_MODELO: 'claude-haiku-5-5'
 };
@@ -61,25 +64,28 @@ const COLS_MOV = ['id', 'estado', 'periodico', 'fecha', 'entrada_en', 'chapa', '
   'entrada_porton', 'salida_porton', 'alertas', 'descripcion', 'sin_chapa', 'chapa_ia', 'motivo_detalle', 'ci_ia', 'sin_documento',
   'otras_personas', 'personas', 'carga', 'carga_detalle', 'entrada_ms', 'entrada_por', 'entrada_por_id', 'entrada_hora_tel', 'entrada_recibida_en',
   'foto_vehiculo', 'foto_ci', 'foto_carga', 'salida_en', 'salida_ms', 'salida_por', 'salida_por_id', 'personas_salida', 'salida_obs', 'revisado',
-  'foto_salida', 'minutos', 'alerta_paso_en', 'anulado_por', 'anulado_motivo', 'actualizado_en', 'app_version', 'reingreso', 'foto_mini'];
+  'foto_salida', 'minutos', 'alerta_paso_en', 'anulado_por', 'anulado_motivo', 'actualizado_en', 'app_version', 'reingreso', 'foto_mini',
+  'acompanantes', 'docs_salida', 'foto_baul', 'limite_min', 'protocolo'];
 const LIVIANAS = 14;
 const CAB = {
   usuarios: ['id', 'nombre', 'rol', 'telefono', 'idioma', 'estancias', 'avisos', 'porton', 'token_hash', 'token_pista', 'activo', 'nota', 'creado_en', 'creado_por', 'ultimo_acceso'],
   vivo: COLS_MOV.concat(['mini', 'hoja', 'fila']),
   chapas: ['chapa', 'tipo', 'categoria', 'titular', 'estancia', 'hasta', 'nota', 'activo', 'agregado_por', 'agregado_en'],
-  vehiculos: ['chapa', 'visitas', 'primera_vez', 'ultima_entrada', 'ultimo_destino', 'ultimo_motivo', 'ultimo_tipo', 'ultimo_conductor', 'ultima_ci', 'ultima_descripcion', 'ultimo_sentido', 'ultima_foto_ci'],
+  vehiculos: ['chapa', 'visitas', 'primera_vez', 'ultima_entrada', 'ultimo_destino', 'ultimo_motivo', 'ultimo_tipo', 'ultimo_conductor', 'ultima_ci', 'ultima_descripcion', 'ultimo_sentido', 'ultima_foto_ci',
+    'ultimo_detalle', 'ultimas_otras', 'ultima_carga', 'ultima_carga_detalle', 'ultima_foto_mini', 'ultima_foto_vehiculo', 'ultima_ms', 'actualizado_ms'],
   parametros: ['clave', 'valor', 'descripcion'],
   whatsapp: ['fecha', 'mov_id', 'evento', 'clave', 'para', 'numero', 'idioma', 'modelo', 'vars', 'estado', 'intentos', 'wamid', 'error', 'enviado_en'],
   log: ['fecha', 'usuario_id', 'usuario', 'accion', 'ref', 'detalle', 'app_version']
 };
 const PARAMETROS_INICIALES = [
   ['fase_implementacion', 'si', 'Fase de implementación: una salida sin entrada (o una entrada de quien figuraba adentro) se registra sin alerta ni aviso'],
+  ['modo_restricto', 'no', 'Modo restricto: se fotografía la cédula de TODOS los ocupantes (no solo del conductor), a la entrada y a la salida'],
   ['limite_paso_min', '40', 'Minutos que tiene un vehículo "de paso" para salir antes de la alerta'],
+  ['limites_motivo', JSON.stringify({ 'Trabajo': 720, 'Proveedor o servicio': 240, 'Descarga de materia prima': 180, 'Entrega o retiro de carga': 180, 'Visita': 480, 'Paseo o conocer': 240, 'Vecino': 720, 'Otro': 240 }), 'Tiempo límite (minutos) por motivo de la visita; 0 = sin límite. Al superarlo hay alerta y protocolo de salida'],
   ['aviso_ingresos', 'si', 'WhatsApp a los directores de la estancia cada vez que alguien ingresa con destino a ella'],
   ['aviso_paso', 'si', 'WhatsApp a todos cuando un vehículo de paso supera el límite'],
   ['aviso_novedades', 'si', 'WhatsApp por novedades: personas que no coinciden, salida sin entrada, chapa en observación'],
   ['aviso_salidas', 'no', 'WhatsApp a los directores de la estancia también en cada salida'],
-  ['horas_visita_larga', '12', 'Horas a partir de las cuales el app resalta una visita a una estancia (no manda aviso)'],
   ['retencion_ci_dias', '0', 'Días que se guardan las fotos de las cédulas (0 = no se borran)']
 ];
 const MODELOS = { ingreso: 'porteria_ingreso', alerta_paso: 'porteria_alerta_paso', novedad: 'porteria_novedad' };
@@ -218,6 +224,9 @@ function log_(u, accion, ref, detalle, appv) { LOG_.push({ fecha: iso_(Date.now(
 function flushLog_() { if (!LOG_.length) return; const l = LOG_; LOG_ = []; const h = hoja_('log'), cab = cab_('log'), fila = h.getLastRow() + 1; h.getRange(fila, 1, l.length, cab.length).setNumberFormat('@').setValues(l.map(o => cab.map(k => celda_(o[k])))); }
 function parametros_() { const o = {}; PARAMETROS_INICIALES.forEach(p => o[p[0]] = p[1]); leer_('parametros').filas.forEach(f => { if (f.clave) o[f.clave] = f.valor; }); return o; }
 function limitePaso_() { const n = ent_(parametros_().limite_paso_min, 40); return n > 0 ? n : 40; }
+function limites_(p) { let o = {}; try { o = JSON.parse((p || parametros_()).limites_motivo || '{}') || {}; } catch (e) { o = {}; } const r = {}; CONFIG.MOTIVOS.forEach(m => { const n = ent_(o[m], 0); r[m] = n > 0 ? n : 0; }); return r; }
+/** Minutos que puede estar adentro según a qué vino (0 = sin límite). Los periódicos no tienen límite. */
+function limiteMov_(v, p) { if (si_(v.periodico) || !Number(v.entrada_ms)) return 0; if (v.destino === CONFIG.PASO) return limitePaso_(); return limites_(p)[v.motivo] || 0; }
 function rev_() { return prop_('REV') || '0'; }
 function subirRev_() { const r = String(Date.now()); setProp_('REV', r); return r; }
 
@@ -265,10 +274,13 @@ function estado_(u, b, forzar) {
   if (!forzar && String(b.rev || '') === rev) { base.igual = true; return base; }
   base.vivo = leer_('vivo').filas.map(vivoPub_);
   base.chapas = u.rol === 'visor' ? [] : leer_('chapas').filas.filter(c => si_(c.activo)).map(c => ({ chapa: c.chapa, tipo: c.tipo, categoria: c.categoria, titular: c.titular, estancia: c.estancia, hasta: String(c.hasta || '').slice(0, 10), nota: c.nota }));
-  const p = parametros_(); base.params = { limite_paso_min: limitePaso_(), horas_visita_larga: ent_(p.horas_visita_larga, 12), fase_implementacion: si_(p.fase_implementacion), todos: esAdmin_(u) ? p : undefined };
-  base.config = { estancias: CONFIG.ESTANCIAS, paso: CONFIG.PASO, portones: CONFIG.PORTONES, categorias: CONFIG.CATEGORIAS, hoy: dia_(Date.now()), ia: !!prop_('ANTHROPIC_API_KEY') };
+  const p = parametros_(); base.params = { limite_paso_min: limitePaso_(), limites: limites_(p), modo_restricto: si_(p.modo_restricto), fase_implementacion: si_(p.fase_implementacion), todos: esAdmin_(u) ? p : undefined };
+  base.config = { estancias: CONFIG.ESTANCIAS, paso: CONFIG.PASO, portones: CONFIG.PORTONES, categorias: CONFIG.CATEGORIAS, motivos: CONFIG.MOTIVOS, hoy: dia_(Date.now()), ia: !!prop_('ANTHROPIC_API_KEY') };
+  // Vehículos conocidos: el teléfono guarda el índice y decide solo, sin esperar al servidor. Va solo lo que cambió desde la última vez.
+  if (u.rol === 'portero') { const vd = Number(b.vd) || 0; base.veh = leer_('vehiculos').filas.filter(x => (Number(x.actualizado_ms) || 1) > vd).sort((a, c) => (Number(c.actualizado_ms) || 1) - (Number(a.actualizado_ms) || 1)).slice(0, 3000).map(vehPub_); }
   return base;
 }
+function vehPub_(x) { return { c: x.chapa, n: ent_(x.visitas, 0), t: x.ultimo_tipo, d: x.ultima_descripcion, de: x.ultimo_destino, m: x.ultimo_motivo, md: x.ultimo_detalle || '', cn: x.ultimo_conductor, ci: x.ultima_ci, o: ent_(x.ultimas_otras, 0), ca: x.ultima_carga || '', cd: x.ultima_carga_detalle || '', fc: x.ultima_foto_ci || '', fm: x.ultima_foto_mini || '', fv: x.ultima_foto_vehiculo || '', e: Number(x.ultima_ms) || 0, ue: x.ultima_entrada, am: Number(x.actualizado_ms) || 1 }; }
 function abiertoPorChapa_(chapa) { if (!chapa) return null; return leer_('vivo').filas.filter(f => f.estado === 'adentro' && f.chapa === chapa)[0] || null; }
 function vivoPorId_(id) { return leer_('vivo').filas.filter(f => f.id === id)[0] || null; }
 function hojaMov_(ms) { return 'movimientos_' + Utilities.formatDate(new Date(Number(ms)), CONFIG.ZONA, 'yyyy'); }
@@ -296,8 +308,8 @@ function purgarVivo_() {
   if (viejas.length) borrar_('vivo', viejas);
 }
 function proxPaso_() {
-  const lim = limitePaso_() * 60000; let prox = 0;
-  leer_('vivo').filas.forEach(f => { if (f.estado === 'adentro' && f.destino === CONFIG.PASO && !si_(f.periodico) && !f.alerta_paso_en) { const t = Number(f.entrada_ms) + lim; if (!prox || t < prox) prox = t; } });
+  const p = parametros_(); let prox = 0;
+  leer_('vivo').filas.forEach(f => { if (f.estado === 'adentro' && !f.alerta_paso_en) { const lim = limiteMov_(f, p); if (!lim) return; const t = Number(f.entrada_ms) + lim * 60000; if (!prox || t < prox) prox = t; } });
   setProp_('PROX_PASO', prox ? String(prox) : '');
 }
 function horaTel_(b) {
@@ -317,7 +329,7 @@ function agregarAlerta_(v, a) { const l = lista_(v.alertas); if (l.indexOf(a) < 
 function guardarFoto_(movId, clase, dataUrl) {
   const m = /^data:(image\/jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
   exigir_(m && m[2].length < 4000000, 'foto inválida o demasiado grande');
-  exigir_(idValido_(movId) && /^(vehiculo|ci|carga|salida|mini)$/.test(clase), 'foto sin referencia');
+  exigir_(idValido_(movId) && /^(vehiculo|ci|carga|salida|mini|baul|s?doc\d{1,2})$/.test(clase), 'foto sin referencia');
   const ahora = Date.now(); const dir = subcarpeta_(subcarpeta_(subcarpeta_(carpeta_(), 'fotos'), Utilities.formatDate(new Date(ahora), CONFIG.ZONA, 'yyyy-MM')), Utilities.formatDate(new Date(ahora), CONFIG.ZONA, 'dd'));
   const f = dir.createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), 'image/jpeg', 'por_' + movId + '_' + clase + '.jpg'));
   f.setDescription('porteria'); return f.getId();
@@ -341,23 +353,56 @@ const IA_PROMPT = {
   vehiculo: 'La foto fue tomada en la portería de una estancia en Paraguay y muestra un vehículo (auto, camioneta, camión, moto, bicicleta, tractor) o una persona a pie que quiere pasar. Lea la chapa (matrícula). Formatos habituales: Paraguay Mercosur 4 letras + 3 números (AAAA 123), Paraguay anterior 3 letras + 3 números (ABC 123), motos 3 números + 4 letras (123 AAAA); también puede ser de Brasil (ABC1D23 o ABC1234) o de Argentina (AB 123 CD). Si la chapa no se ve o no se lee con seguridad, no invente: use null. Cuente las personas que se ven dentro o sobre el vehículo. Responda SOLO con JSON, sin texto alrededor: {"chapa": "letras y números sin espacios ni guiones, o null", "tipo": "auto" | "camioneta" | "camion" | "moto" | "bicicleta" | "a_pie" | "tractor" | "otro", "descripcion": "marca, modelo y color en pocas palabras", "personas_visibles": número o null, "confianza": "alta" | "media" | "baja"}',
   ci: 'La foto muestra un documento de identidad presentado en una portería (normalmente la cédula de identidad civil de Paraguay; puede ser de otro país, una licencia de conducir o un pasaporte). Transcriba exactamente lo impreso, sin corregir ni completar. Si un dato no se lee con seguridad, use null. Responda SOLO con JSON, sin texto alrededor: {"tipo_documento": "cedula_py" | "cedula_extranjera" | "licencia" | "pasaporte" | "otro", "numero": "número del documento, sin puntos ni espacios", "nombres": "nombres", "apellidos": "apellidos", "nacimiento": "AAAA-MM-DD o null", "vencimiento": "AAAA-MM-DD o null", "confianza": "alta" | "media" | "baja"}'
 };
+const IA_ESQUEMA = {
+  vehiculo: { type: 'object', additionalProperties: false, required: ['chapa', 'tipo', 'descripcion', 'personas_visibles', 'confianza'], properties: { chapa: { type: 'string', description: 'letras y números sin espacios; vacío si no se lee con seguridad' }, tipo: { type: 'string', enum: ['auto', 'camioneta', 'camion', 'moto', 'bicicleta', 'a_pie', 'tractor', 'otro'] }, descripcion: { type: 'string' }, personas_visibles: { type: 'integer', description: '-1 si no se puede contar' }, confianza: { type: 'string', enum: ['alta', 'media', 'baja'] } } },
+  ci: { type: 'object', additionalProperties: false, required: ['tipo_documento', 'numero', 'nombres', 'apellidos', 'nacimiento', 'vencimiento', 'confianza'], properties: { tipo_documento: { type: 'string', enum: ['cedula_py', 'cedula_extranjera', 'licencia', 'pasaporte', 'otro'] }, numero: { type: 'string' }, nombres: { type: 'string' }, apellidos: { type: 'string' }, nacimiento: { type: 'string', description: 'AAAA-MM-DD o vacío' }, vencimiento: { type: 'string', description: 'AAAA-MM-DD o vacío' }, confianza: { type: 'string', enum: ['alta', 'media', 'baja'] } } }
+};
+/** Pide la lectura a la IA. Devuelve { o: objeto leído | null, error: texto | '', crudo }.
+ *  El modelo por defecto piensa antes de responder y ese razonamiento cuenta dentro de max_tokens: con un tope chico la
+ *  respuesta llegaba vacía. Por eso el tope es amplio, se pide esfuerzo bajo y la respuesta sale con formato JSON fijo.
+ *  Si el modelo configurado no acepta alguna de esas opciones (HTTP 400), se reintenta sin ella. */
+function iaLeer_(tipo, data) {
+  const key = prop_('ANTHROPIC_API_KEY'); if (!key) return { o: null, error: 'falta ANTHROPIC_API_KEY' };
+  const base = { model: prop_('ANTHROPIC_MODEL') || CONFIG.IA_MODELO, max_tokens: 4096, messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: data } }, { type: 'text', text: IA_PROMPT[tipo] + ' Si un dato de texto no se lee, déjelo vacío. La foto puede estar girada o tomada de noche.' }] }] };
+  const formato = { type: 'json_schema', schema: IA_ESQUEMA[tipo] };
+  const variantes = [{ output_config: { effort: 'low', format: formato } }, { output_config: { format: formato } }, {}];
+  let ultimo = '';
+  for (let i = 0; i < variantes.length; i++) {
+    let res; try { res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, payload: JSON.stringify(Object.assign({}, base, variantes[i])), muteHttpExceptions: true }); } catch (e) { return { o: null, error: 'sin conexión con la IA' }; }
+    const code = res.getResponseCode(); const txt = res.getContentText(); let j = null; try { j = JSON.parse(txt); } catch (e) {}
+    if (code === 400 && i < variantes.length - 1) { ultimo = 'la IA respondió 400: ' + txt_(j && j.error && j.error.message, 160); continue; }
+    if (code !== 200) return { o: null, error: 'la IA respondió ' + code + (j && j.error && j.error.message ? ': ' + txt_(j.error.message, 160) : ''), crudo: txt.slice(0, 600) };
+    const t = ((j && j.content) || []).map(c => c.type === 'text' ? c.text || '' : '').join('');
+    const m = /\{[\s\S]*\}/.exec(t); let o = null; try { o = m ? JSON.parse(m[0]) : null; } catch (e) { o = null; }
+    if (!o) return { o: null, error: 'la IA no devolvió datos' + (j && j.stop_reason ? ' (' + j.stop_reason + ')' : ''), crudo: txt.slice(0, 600) };
+    return { o: o, error: '' };
+  }
+  return { o: null, error: ultimo || 'la IA no respondió' };
+}
 function iaFoto_(u, b) {
   exigirPortero_(u);
   const clase = String(b.clase || ''); const fotoId = guardarFoto_(String(b.mov_id || ''), clase, b.imagen);
   const r = { ok: true, foto: fotoId, clase: clase, ia: false, lectura: null };
-  if (!IA_PROMPT[clase]) return r;
-  const key = prop_('ANTHROPIC_API_KEY'); if (!key) return r;
-  const data = String(b.imagen).replace(/^data:image\/jpeg;base64,/, '');
-  const cuerpo = { model: prop_('ANTHROPIC_MODEL') || CONFIG.IA_MODELO, max_tokens: 300, messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: data } }, { type: 'text', text: IA_PROMPT[clase] + ' La foto puede estar girada o tomada de noche.' }] }] };
-  let res; try { res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, payload: JSON.stringify(cuerpo), muteHttpExceptions: true }); } catch (e) { r.ia_error = 'sin conexión con la IA'; return r; }
-  if (res.getResponseCode() !== 200) { r.ia_error = 'la IA respondió ' + res.getResponseCode(); return r; }
-  let t = ''; try { t = (JSON.parse(res.getContentText()).content || []).map(c => c.text || '').join(''); } catch (e) {}
-  const j = /\{[\s\S]*\}/.exec(t); let o = null; try { o = j ? JSON.parse(j[0]) : null; } catch (e) { o = null; }
-  r.ia = true; if (!o) return r;
-  const conf = ['alta', 'media', 'baja'].indexOf(o.confianza) >= 0 ? o.confianza : 'media';
-  if (clase === 'vehiculo') r.lectura = { chapa: normChapa_(o.chapa), tipo: CONFIG.TIPOS.indexOf(o.tipo) >= 0 ? o.tipo : '', descripcion: txt_(o.descripcion, 80), personas_visibles: ent_(o.personas_visibles, null), confianza: conf };
-  else r.lectura = { tipo_documento: txt_(o.tipo_documento, 30), numero: String(o.numero === null || o.numero === undefined ? '' : o.numero).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20), nombres: txt_(o.nombres, 80), apellidos: txt_(o.apellidos, 80), nacimiento: /^\d{4}-\d{2}-\d{2}$/.test(String(o.nacimiento)) ? o.nacimiento : '', vencimiento: /^\d{4}-\d{2}-\d{2}$/.test(String(o.vencimiento)) ? o.vencimiento : '', confianza: conf };
+  const tipo = clase === 'vehiculo' ? 'vehiculo' : /^(ci|s?doc\d+)$/.test(clase) ? 'ci' : '';
+  if (!tipo || !prop_('ANTHROPIC_API_KEY')) return r;
+  const x = iaLeer_(tipo, String(b.imagen).replace(/^data:image\/jpeg;base64,/, ''));
+  if (!x.o) { r.ia_error = x.error; console.error('porteria ia_foto ' + clase + ': ' + x.error + (x.crudo ? ' · ' + x.crudo : '')); return r; }
+  r.ia = true; const o = x.o;
+  const conf = ['alta', 'media', 'baja'].indexOf(o.confianza) >= 0 ? o.confianza : 'media'; const nulo = v => v === null || v === undefined || /^(null|ninguno|no se lee|n\/a)$/i.test(String(v).trim()) ? '' : v;
+  if (tipo === 'vehiculo') { const pv = ent_(o.personas_visibles, null); r.lectura = { chapa: normChapa_(nulo(o.chapa)), tipo: o.tipo === 'tractor' ? 'maquinaria' : CONFIG.TIPOS.indexOf(o.tipo) >= 0 ? o.tipo : '', descripcion: txt_(nulo(o.descripcion), 80), personas_visibles: pv !== null && pv >= 0 ? pv : null, confianza: conf }; }
+  else r.lectura = { tipo_documento: txt_(o.tipo_documento, 30), numero: String(nulo(o.numero)).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20), nombres: txt_(nulo(o.nombres), 80), apellidos: txt_(nulo(o.apellidos), 80), nacimiento: /^\d{4}-\d{2}-\d{2}$/.test(String(o.nacimiento)) ? o.nacimiento : '', vencimiento: /^\d{4}-\d{2}-\d{2}$/.test(String(o.vencimiento)) ? o.vencimiento : '', confianza: conf };
   return r;
+}
+/** Para ejecutar desde el editor: lee con la IA la última foto de vehículo y la última cédula guardadas, y muestra el resultado o el error completo. */
+function probarIA() {
+  if (!prop_('ANTHROPIC_API_KEY')) { console.log('FALTA ANTHROPIC_API_KEY en Propiedades del script.'); return; }
+  console.log('Modelo: ' + (prop_('ANTHROPIC_MODEL') || CONFIG.IA_MODELO));
+  [['vehiculo', '_vehiculo.jpg'], ['ci', '_ci.jpg']].forEach(par => {
+    const it = DriveApp.searchFiles("title contains '" + par[1] + "' and trashed = false"); let f = null; while (it.hasNext()) { const x = it.next(); if (x.getDescription() === 'porteria' && (!f || x.getDateCreated() > f.getDateCreated())) f = x; }
+    if (!f) { console.log(par[0] + ': todavía no hay ninguna foto guardada para probar.'); return; }
+    const t0 = Date.now(); const x = iaLeer_(par[0], Utilities.base64Encode(f.getBlob().getBytes()));
+    console.log(par[0] + ' (' + f.getName() + ', ' + (Date.now() - t0) + ' ms): ' + (x.o ? JSON.stringify(x.o) : 'ERROR · ' + x.error + (x.crudo ? ' · ' + x.crudo : '')));
+  });
 }
 
 /* ---------- entrada ---------- */
@@ -366,7 +411,8 @@ function marcarProcesado_(k) { const c = cache_(); if (c) try { c.put(k, '1', 21
 function indiceVehiculo_(v, sentido) {
   if (!v.chapa) return;
   const t = leer_('vehiculos'); let f = t.filas.filter(x => x.chapa === v.chapa)[0];
-  const datos = { ultima_entrada: v.entrada_en, ultimo_destino: v.destino, ultimo_motivo: v.motivo, ultimo_tipo: v.tipo, ultimo_conductor: v.conductor_nombre, ultima_ci: v.conductor_ci, ultima_descripcion: v.descripcion, ultimo_sentido: sentido || 'entrada', ultima_foto_ci: v.foto_ci || '' };
+  const datos = { ultima_entrada: v.entrada_en, ultimo_destino: v.destino, ultimo_motivo: v.motivo, ultimo_tipo: v.tipo, ultimo_conductor: v.conductor_nombre, ultima_ci: v.conductor_ci, ultima_descripcion: v.descripcion, ultimo_sentido: sentido || 'entrada', ultima_foto_ci: v.foto_ci || '',
+    ultimo_detalle: v.motivo_detalle || '', ultimas_otras: v.otras_personas || '0', ultima_carga: v.carga || '', ultima_carga_detalle: v.carga_detalle || '', ultima_foto_mini: v.foto_mini || '', ultima_foto_vehiculo: v.foto_vehiculo || '', ultima_ms: String(v.entrada_ms || ''), actualizado_ms: String(Date.now()) };
   if (f) { Object.assign(f, datos); f.visitas = String((ent_(f.visitas, 0)) + 1); escribir_('vehiculos', f); }
   else agregar_('vehiculos', Object.assign({ chapa: v.chapa, visitas: '1', primera_vez: v.entrada_en }, datos));
 }
@@ -375,6 +421,15 @@ function nuevaFila_(v, mini) {
   v.actualizado_en = iso_(Date.now());
   v.fila = String(agregar_(v.hoja, v));
   agregar_('vivo', Object.assign({}, v, { mini: mini || '' }));
+}
+/** Documentos de los ocupantes (modo restricto o protocolo de salida): nombre, cédula y foto de cada uno. */
+function docs_(lista, fotos, movId, pref) {
+  const out = []; (Array.isArray(lista) ? lista : []).slice(0, 30).forEach((d, i) => {
+    d = d || {}; let foto = /^[A-Za-z0-9_-]{15,80}$/.test(String(d.foto || '')) ? String(d.foto) : '';
+    if (!foto && fotos && fotos[pref + (i + 1)]) { try { foto = guardarFoto_(movId, pref + (i + 1), fotos[pref + (i + 1)]); } catch (e) {} }
+    out.push({ nombre: txt_(d.nombre, 120), ci: String(d.ci || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20), foto: foto, sin: si_(d.sin) || d.sin === true ? 'si' : '' });
+  });
+  return out;
 }
 function entrada_(u, b) {
   exigirPortero_(u);
@@ -399,10 +454,11 @@ function entrada_(u, b) {
       entrada_hora_tel: Number(m.hora_tel_ms) ? iso_(Number(m.hora_tel_ms)) : '', entrada_recibida_en: iso_(ahora),
       foto_vehiculo: fotoDe_(m, b.fotos, 'vehiculo'), foto_ci: fotoDe_(m, b.fotos, 'ci'), foto_carga: fotoDe_(m, b.fotos, 'carga'), app_version: txt_(b.appv, 12), reingreso: si_(m.reingreso) ? 'si' : '', foto_mini: ''
     };
+    const acomp = docs_(m.acompanantes, b.fotos, m.id, 'doc'); v.acompanantes = acomp.length ? JSON.stringify(acomp) : '';
     // Reingreso de un vehículo conocido: si es el mismo conductor, vale la foto de la cédula de la visita anterior.
     if (!v.foto_ci && v.reingreso && chapa && v.conductor_ci) { const ant = leer_('vehiculos').filas.filter(x => x.chapa === chapa)[0]; if (ant && ant.ultima_ci === v.conductor_ci && ant.ultima_foto_ci) v.foto_ci = ant.ultima_foto_ci; }
     if (lista && lista.tipo === 'observado') agregarAlerta_(v, 'chapa_observada');
-    if (v.sin_documento) agregarAlerta_(v, 'sin_documento');
+    if (v.sin_documento || acomp.some(d => d.sin)) agregarAlerta_(v, 'sin_documento');
     // El mismo vehículo figuraba adentro: faltó registrar su salida. Se cierra la visita anterior y queda marcada.
     const previo = abiertoPorChapa_(chapa); const fase = si_(parametros_().fase_implementacion);
     if (previo) { previo.estado = 'salio'; previo.salida_en = v.entrada_en; previo.salida_ms = v.entrada_ms; previo.salida_obs = 'Sin salida registrada: se cerró al volver a entrar' + (fase ? ' (fase de implementación)' : ''); previo.mini = ''; previo.minutos = String(Math.round((ms - Number(previo.entrada_ms)) / 60000));
@@ -440,6 +496,7 @@ function salida_(u, b) {
       const lista = chapaLista_(chapa); const fase = si_(p.fase_implementacion); const esPer = !!(lista && lista.tipo === 'periodico');
       // En fase de implementación es normal que salga quien entró antes de empezar a usar el app: se registra sin alerta.
       const n = { id: sid, estado: 'salio', periodico: esPer ? 'si' : '', fecha: dia_(ms), entrada_en: '', chapa: chapa, conductor_nombre: txt_(b.conductor_nombre, 120), conductor_ci: String(b.conductor_ci || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20), destino: '', motivo: fase ? 'Sin entrada (fase de implementación)' : '', tipo: CONFIG.TIPOS.indexOf(b.tipo) >= 0 ? b.tipo : 'otro', entrada_porton: '', salida_porton: porton, alertas: fase ? '' : 'salida_sin_entrada', sin_chapa: chapa ? '' : 'si', entrada_ms: '', salida_en: iso_(ms), salida_ms: String(ms), salida_por: u.nombre, salida_por_id: u.id, personas_salida: String(pers), salida_obs: txt_(b.salida_obs, 300), revisado: lista_(b.revisado).join(','), foto_salida: fotoSalida, foto_mini: '', app_version: txt_(b.appv, 12) };
+      { const ds = docs_(b.docs_salida, b.fotos, sid, 'sdoc'); n.docs_salida = ds.length ? JSON.stringify(ds) : ''; }
       if (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{100,16000}$/.test(String(b.mini || ''))) { try { n.foto_mini = guardarFoto_(sid, 'mini', b.mini); } catch (e) {} }
       nuevaFila_(n, ''); marcarProcesado_('sal_' + sid);
       if (!esPer && !fase && si_(p.aviso_novedades)) encolar_('novedad', n, ['salió un vehículo que no tenía entrada registrada', vehiculoTxt_(n), 'Salieron ' + pers + ' persona(s). ' + (n.conductor_nombre ? 'Conductor: ' + n.conductor_nombre + '. ' : '') + (n.salida_obs || 'Sin observaciones'), porton + ', ' + diaHora_(ms)], 'sinent');
@@ -451,7 +508,15 @@ function salida_(u, b) {
     v.personas_salida = String(pers); v.salida_obs = txt_(b.salida_obs, 300); v.revisado = lista_(b.revisado).join(','); v.foto_salida = fotoSalida; v.minutos = String(min); v.mini = '';
     const esPeriodico = si_(v.periodico); const noCoinciden = !esPeriodico && String(pers) !== String(v.personas);
     if (noCoinciden) agregarAlerta_(v, 'personas_no_coinciden');
-    const demora = !esPeriodico && v.destino === CONFIG.PASO && min > limitePaso_(); if (demora) agregarAlerta_(v, 'paso_demora');
+    const ds = docs_(b.docs_salida, b.fotos, v.id, 'sdoc'); v.docs_salida = ds.length ? JSON.stringify(ds) : ''; v.foto_baul = fotoDe_({ id: v.id, foto_baul: b.foto_baul }, b.fotos, 'baul');
+    // Superó el tiempo límite (de paso o según el motivo): queda la alerta y se comprueba el protocolo de salida.
+    const lim = limiteMov_(v, p); const excedido = lim > 0 && min > lim;
+    if (excedido) { agregarAlerta_(v, v.destino === CONFIG.PASO ? 'paso_demora' : 'tiempo_excedido'); v.limite_min = String(lim);
+      const completo = v.foto_salida && v.foto_baul && ds.filter(d => d.foto || d.sin).length >= pers; v.protocolo = completo ? 'completo' : 'incompleto'; if (!completo) agregarAlerta_(v, 'protocolo_incompleto'); }
+    if (ds.some(d => d.sin)) agregarAlerta_(v, 'sin_documento');
+    // Con la lista completa de quienes entraron, una cédula que sale y no figura en la entrada queda marcada.
+    { let ent = []; try { ent = JSON.parse(v.acompanantes || '[]'); } catch (e) {} const cis = ent.map(d => d.ci).concat([v.conductor_ci]).filter(Boolean);
+      if (ent.length && ent.length + 1 >= ent_(v.personas, 0) && ds.some(d => d.ci && cis.indexOf(d.ci) < 0)) agregarAlerta_(v, 'documentos_no_coinciden'); }
     guardarMov_(v); marcarProcesado_('sal_' + sid);
     const aQuien = v.destino === CONFIG.PASO ? 'iba de paso' : 'iba a ' + v.destino;
     if (!esPeriodico && noCoinciden && si_(p.aviso_novedades)) encolar_('novedad', v, ['en la salida no coincide la cantidad de personas (entraron ' + v.personas + ', salen ' + pers + ')', vehiculoTxt_(v), 'El vehículo ' + aQuien + ' y estuvo ' + duracionTxt_(min) + ' adentro. ' + (v.salida_obs || 'Sin observaciones'), porton + ', ' + diaHora_(ms)], 'pers');
@@ -626,8 +691,10 @@ function chapaBorrar_(u, b) {
 }
 function paramGuardar_(u, b) {
   exigirAdmin_(u); const clave = String(b.clave || ''); const def = PARAMETROS_INICIALES.filter(p => p[0] === clave)[0]; exigir_(def, 'parámetro desconocido');
-  let valor = txt_(b.valor, 40);
-  if (/^aviso_/.test(clave) || clave === 'fase_implementacion') valor = si_(valor) ? 'si' : 'no'; else { const n = ent_(valor, null); exigir_(n !== null && n >= 0 && n <= 100000, 'El valor tiene que ser un número'); exigir_(clave !== 'limite_paso_min' || n >= 1, 'El límite tiene que ser de al menos 1 minuto'); valor = String(n); }
+  let valor = txt_(b.valor, clave === 'limites_motivo' ? 600 : 40);
+  if (/^aviso_/.test(clave) || clave === 'fase_implementacion' || clave === 'modo_restricto') valor = si_(valor) ? 'si' : 'no';
+  else if (clave === 'limites_motivo') { let o = null; try { o = JSON.parse(valor); } catch (e) {} exigir_(o && typeof o === 'object', 'Los límites no son válidos'); const r = {}; CONFIG.MOTIVOS.forEach(m => { const n = ent_(o[m], 0); exigir_(n >= 0 && n <= 100000, 'El límite de «' + m + '» tiene que ser un número de minutos'); r[m] = n; }); valor = JSON.stringify(r); }
+  else { const n = ent_(valor, null); exigir_(n !== null && n >= 0 && n <= 100000, 'El valor tiene que ser un número'); exigir_(clave !== 'limite_paso_min' || n >= 1, 'El límite tiene que ser de al menos 1 minuto'); valor = String(n); }
   return conCandado_(() => {
     const f = leer_('parametros').filas.filter(x => x.clave === clave)[0];
     if (f) { f.valor = valor; escribir_('parametros', f); } else agregar_('parametros', { clave: clave, valor: valor, descripcion: def[2] });
@@ -693,12 +760,15 @@ function procesarColaWhatsApp_() {
   } finally { if (c) try { c.remove('wa_proc'); } catch (e) {} }
 }
 function revisarPaso_() {
-  const lim = limitePaso_(); const ahora = Date.now(); const p = parametros_(); let n = 0;
+  const ahora = Date.now(); const p = parametros_(); let n = 0;
   leer_('vivo').filas.forEach(v => {
-    if (v.estado !== 'adentro' || v.destino !== CONFIG.PASO || si_(v.periodico) || v.alerta_paso_en) return;
+    if (v.estado !== 'adentro' || v.alerta_paso_en) return;
+    const lim = limiteMov_(v, p); if (!lim) return;
     const min = (ahora - Number(v.entrada_ms)) / 60000; if (min < lim) return;
-    v.alerta_paso_en = iso_(ahora); agregarAlerta_(v, 'paso_demora'); guardarMov_(v); n++;
-    if (si_(p.aviso_paso)) encolar_('alerta_paso', v, [duracionTxt_(min), String(lim), vehiculoTxt_(v), personasTxt_(v), v.entrada_porton + ', ' + diaHora_(Number(v.entrada_ms))], 'paso');
+    const paso = v.destino === CONFIG.PASO;
+    v.alerta_paso_en = iso_(ahora); v.limite_min = String(lim); agregarAlerta_(v, paso ? 'paso_demora' : 'tiempo_excedido'); guardarMov_(v); n++;
+    if (paso) { if (si_(p.aviso_paso)) encolar_('alerta_paso', v, [duracionTxt_(min), String(lim), vehiculoTxt_(v), personasTxt_(v), v.entrada_porton + ', ' + diaHora_(Number(v.entrada_ms))], 'paso'); }
+    else if (si_(p.aviso_novedades)) encolar_('novedad', v, ['superó el tiempo límite de su visita a ' + v.destino + ' (' + v.motivo + ': ' + duracionTxt_(lim) + ') y sigue adentro', vehiculoTxt_(v), 'Lleva ' + duracionTxt_(min) + ' adentro. ' + personasTxt_(v) + '. A la salida se le pide el protocolo completo', v.entrada_porton + ', ' + diaHora_(Number(v.entrada_ms))], 'tiempo');
   });
   if (n) subirRev_(); proxPaso_(); return n;
 }

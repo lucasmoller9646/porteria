@@ -22,7 +22,7 @@
   --focus:#1F5A7A;
 }
 *{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:pan-x pan-y;overscroll-behavior:none}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:16.5px;line-height:1.5;padding:0 16px calc(96px + env(safe-area-inset-bottom))}
 h1,h2,h3{font-family:var(--font-display);font-variation-settings:'wdth' 90;letter-spacing:-.01em;line-height:1.15;margin:0;text-wrap:balance}
 h1{font-size:22px;font-weight:700} h2{font-size:19px;font-weight:700}
@@ -34,7 +34,12 @@ p{margin:0} a{color:var(--brand)}
 .muted{color:var(--ink-3)} .small{font-size:13.5px} .center{text-align:center}
 
 /* cabecera */
-header.top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-block:12px 10px;border-bottom:1px solid var(--line);margin-bottom:14px;position:sticky;top:0;background:var(--bg);z-index:8}
+header.top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-block:12px 10px;border-bottom:1px solid var(--line);margin-bottom:14px;position:fixed;top:0;left:0;right:0;background:var(--bg);z-index:20;margin:0;padding:calc(10px + env(safe-area-inset-top)) max(16px,calc((100vw - 560px)/2)) 10px;min-height:calc(62px + env(safe-area-inset-top))}
+body.con-cab .app{padding-top:calc(76px + env(safe-area-inset-top))}
+header.top .quien{flex:1}
+.cab-volver{appearance:none;flex:none;width:46px;height:46px;border-radius:12px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);font-size:24px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-family:var(--font-display);font-weight:700}
+.cab-volver:active{background:var(--surface-2)}
+input,select,textarea{font-size:max(16px,1em)}
 header.top .quien{min-width:0}
 header.top h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header.top small{display:block;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-3);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -215,3 +220,14 @@ dl.datos .marca-e{--m:26px;margin-right:6px}
 .sent.on{background:var(--brand-soft);border-color:var(--brand);color:var(--ink)}
 .sent.on .sub{color:var(--ink-2)}
 .sent.on.raro{background:var(--bad-soft);border-color:var(--bad)}
+
+/* v1.3: pantalla de inicio, sin chapa, documentos de los ocupantes */
+.btn.enorme{min-height:92px;font-size:20px;border-width:2px}
+.btn.enorme .sub{font-size:13.5px}
+.inicio{gap:14px}
+.inicio input.chapa{min-height:76px;font-size:34px}
+.tipos2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tipos2 .btn{min-height:84px;font-size:17px;flex-direction:column;gap:2px}
+.tipos2 .btn .e{font-size:26px;line-height:1}
+.doc .foto .img{width:76px;height:58px;font-size:22px}
+.doc .row{gap:8px}
