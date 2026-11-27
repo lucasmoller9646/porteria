@@ -122,6 +122,7 @@ ACC['sc-tipo'] = el => { const a = vistaActual().args; if (a.sentido === 'entrad
 /* ---------- periódico ---------- */
 async function pasoPeriodico(c) {
   if (!exigirPorton()) return; clearTimeout(periodicoT);
+  if (!(await conIdentidad('Registrar el paso del periódico'))) return;
   if (ultimoPeriodico.chapa === c && Date.now() - ultimoPeriodico.t < 4000) return; // solo evita el doble toque ultimoPeriodico = { chapa: c, t: Date.now() };
   const lista = chapaLista(c) || {}; const pid = nuevoId('p'); const sentido = abiertoPorChapa(c) ? 'salida' : 'entrada';
   const args = { tipo: 'periodico', chapa: c, sentido: sentido, pid: pid, quien: periodicoTxt(lista), hasta: lista.hasta || '', hora: ahora(), movId: '' };
@@ -324,7 +325,7 @@ ACC['f-registrar'] = async el => {
   if (restr && f.otras > 0 && docsFaltan('f', f.otras)) faltan.push(['acomp', 'la cédula de cada acompañante (o marcar que no presentó documento)']);
   if (f.carga === null) faltan.push(['carga', 'si lleva carga o no']);
   if (faltan.length) { $('#f-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(x => h(x[1])).join('; ') + '.</div>'; let b = $('#blk-' + faltan[0][0]); if (!b && vistaActual().nombre === 'reingreso') { reemplazar('entrada', { nueva: f.id }); $('#f-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(x => h(x[1])).join('; ') + '.</div>'; b = $('#blk-' + faltan[0][0]); } if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-  if (!exigirPorton()) return; el.disabled = true;
+  if (!exigirPorton()) return; el.disabled = true; if (!(await conIdentidad('Confirmar el registro'))) { el.disabled = false; return; }
   const chapa = f.sinChapa ? '' : f.chapa; const hora = Date.now();
   const mov = { id: f.id, tipo: f.tipo, chapa: chapa, destino: f.destino, motivo: paso ? 'De paso' : f.motivo, motivo_detalle: f.motivo_detalle.trim(), conductor_nombre: f.conductor_nombre.trim(), conductor_ci: String(f.conductor_ci).trim(), sin_documento: f.sin_documento, otras_personas: f.otras, carga: f.carga === true, carga_detalle: f.carga === true ? f.carga_detalle.trim() : '', porton: porton(), hora_tel_ms: hora, mini: f.mini || '', descripcion: String(f.descripcion || '').trim(), chapa_ia: f.chapa_ia, ci_ia: f.ci_ia, foto_vehiculo: '', foto_ci: '', foto_carga: '', reingreso: !!f.ant };
   const fotos = {}; ['vehiculo', 'ci', 'carga'].forEach(k => { const x = f.fotos[k]; if (!x || (k === 'carga' && f.carga !== true) || (k === 'ci' && f.sin_documento)) return; if (x.id) mov['foto_' + k] = x.id; else fotos[k] = x.data; });
@@ -439,7 +440,7 @@ ACC['s-registrar'] = async el => {
   if (exc && !x.fx.frente) faltan.push('la foto del frente del vehículo');
   if (exc && !x.fx.baul) faltan.push('la foto del baúl o de la carga');
   if (faltan.length) { $('#s-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(h).join('; ') + '.</div>'; if (x.personas === null) $('#blk-sal').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-  if (!exigirPorton()) return; el.disabled = true;
+  if (!exigirPorton()) return; el.disabled = true; if (!(await conIdentidad('Confirmar el registro'))) { el.disabled = false; return; }
   const sid = nuevoId('s'); const ms = ahora() - m.entrada_ms; const dif = m.periodico !== 'si' && m.personas && String(x.personas) !== String(m.personas);
   const fotos = {}; const cuerpo = { sal_id: sid, id: m.id, chapa: m.chapa, personas_salida: x.personas, salida_obs: x.obs.trim(), revisado: [x.doc || todos ? 'documentos' : '', x.baul || exc ? 'baul' : ''].filter(Boolean), porton: porton(), hora_tel_ms: Date.now(), foto_salida: '', foto_baul: '' };
   if (todos) cuerpo.docs_salida = docsPayload('s', x.personas, fotos, 'sdoc');
@@ -489,7 +490,7 @@ ACC['ss-registrar'] = async el => {
   if (restr && x.personas > 0 && docsFaltan('ss', x.personas)) faltan.push('la foto de la cédula de cada persona que sale (o marcar que no presentó documento)');
   if (faltan.length) { $('#ss-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(h).join('; ') + '.</div>'; return; }
   const ab = abiertoPorChapa(x.chapa); if (ab) { toast('Esa chapa sí figura adentro: abriendo su salida'); SS = null; return reemplazar('salida', { id: ab.id }); }
-  if (!exigirPorton()) return; el.disabled = true;
+  if (!exigirPorton()) return; el.disabled = true; if (!(await conIdentidad('Confirmar el registro'))) { el.disabled = false; return; }
   const cuerpo = { sal_id: x.sid, chapa: x.chapa, sin_entrada: true, personas_salida: x.personas, salida_obs: x.obs.trim(), conductor_nombre: x.nombre.trim(), conductor_ci: String(x.ci).trim(), revisado: [x.doc ? 'documentos' : '', x.baul ? 'baul' : ''].filter(Boolean), tipo: x.tipo || (x.chapa ? 'otro' : 'a_pie'), porton: porton(), hora_tel_ms: Date.now(), mini: x.mini || '', foto_salida: x.foto && x.foto.id ? x.foto.id : '' };
   const fotos = {}; if (x.foto && !x.foto.id) fotos.salida = x.foto.data; if (restr) cuerpo.docs_salida = docsPayload('ss', x.personas, fotos, 'sdoc'); if (Object.keys(fotos).length) cuerpo.fotos = fotos;
   await encolar('salida', cuerpo, x.sid); SS = null;

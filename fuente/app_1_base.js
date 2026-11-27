@@ -50,6 +50,19 @@ const idb = (() => {
 let cfg = Object.assign({ endpoint: '', tema: 'dark', porton: '', disp: '' }, ls.get('por.cfg', {}));
 if (!cfg.disp) { cfg.disp = nuevoId('d'); ls.set('por.cfg', cfg); }
 let ses = ls.get('por.ses', null);
+/* Dentro del Ypoti Campo: el app nativo pone el servidor (Supabase) y el código de acceso de este teléfono.
+   Fuera del app no hay YPOTI_CAMPO y todo sigue igual que siempre. */
+const YC = window.YPOTI_CAMPO && /^(https:\/\/|http:\/\/localhost[:/])\S+$/.test(window.YPOTI_CAMPO.endpoint || '') && String(window.YPOTI_CAMPO.token || '').length >= 10 ? window.YPOTI_CAMPO : null;
+if (YC) {
+  // Otro servidor: lo guardado del anterior no corresponde a esta base.
+  if (cfg.endpoint !== YC.endpoint) { ls.del('por.datos'); ls.del('por.veh'); }
+  cfg.endpoint = YC.endpoint; delete cfg.endpoint_manual; ls.set('por.cfg', cfg);
+  ses = { token: YC.token, usuario: ses && ses.token === YC.token && ses.usuario && ses.usuario.rol ? ses.usuario : (YC.usuario || { nombre: '', rol: '' }) };
+  ls.set('por.ses', ses);
+}
+/* Dentro del Ypoti Campo, cada registro se confirma con Face ID o huella (o la contraseña del app). */
+function identidad(texto) { return YC && window.YpotiCampo && window.YpotiCampo.confirmar ? Promise.resolve(window.YpotiCampo.confirmar(texto)).then(Boolean, () => false) : Promise.resolve(true); }
+async function conIdentidad(texto) { const ok = await identidad(texto); if (!ok) toast('No se confirmó: no se registró nada'); return ok; }
 const D_VACIO = () => ({ rev: '', vivo: [], chapas: [], params: { limite_paso_min: 40, limites: {}, modo_restricto: false, fase_implementacion: true }, config: { estancias: ['Ypoti', 'Itavera', 'Guayevi'], paso: 'De paso', portones: ['Arroyito', 'Azotey'], categorias: ['Director', 'Funcionario', 'Proveedor habitual', 'Vecino', 'Otro'], ia: false }, desfase: 0, ultSync: 0 });
 let D = Object.assign(D_VACIO(), ls.get('por.datos', {}));
 let cola = []; let serieDatos = 0;
@@ -126,7 +139,8 @@ async function api(body, opc) {
   finally { clearTimeout(to); }
 }
 /* Para las pantallas de consulta: devuelve la respuesta o lanza el error con el texto del servidor. */
-async function pedir(body, opc) { const r = await api(body, opc); if (!r || !r.ok) throw new Error((r && r.error) || 'el servidor no respondió'); return r; }
+const PIDE_IDENTIDAD = { anular: 'Anular el registro', cerrar: 'Cerrar sin salida', periodico_corregir: 'Corregir el paso', usuario_guardar: 'Guardar el usuario', chapa_guardar: 'Guardar la chapa', chapa_borrar: 'Quitar la chapa', param_guardar: 'Cambiar la configuración' };
+async function pedir(body, opc) { if (body && PIDE_IDENTIDAD[body.accion] && !(await identidad(PIDE_IDENTIDAD[body.accion]))) throw new Error('No se confirmó: no se guardó nada'); const r = await api(body, opc); if (!r || !r.ok) throw new Error((r && r.error) || 'el servidor no respondió'); return r; }
 function aplicarEstado(r) {
   if (!r || !r.ok) return;
   if (r.hora) { D.desfase = r.hora - Date.now(); D.ultSync = Date.now(); }
@@ -317,7 +331,7 @@ setInterval(() => { if (document.visibilityState === 'visible') { sincronizar();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sincronizar(); enviarCola(); buscarActualizacion(); } });
 
 /* ---------- sesión ---------- */
-function sesionVencida(msg) { ses = null; ls.del('por.ses'); D = D_VACIO(); ls.del('por.datos'); VEH_IX = {}; ls.del('por.veh'); serieDatos++; raiz('ingreso', { error: msg || 'La sesión terminó' }); }
+function sesionVencida(msg) { if (YC && window.YpotiCampo && window.YpotiCampo.renovar) { window.YpotiCampo.renovar(msg || ''); return; } ses = null; ls.del('por.ses'); D = D_VACIO(); ls.del('por.datos'); VEH_IX = {}; ls.del('por.veh'); serieDatos++; raiz('ingreso', { error: msg || 'La sesión terminó' }); }
 async function entrarCon(token) {
   const t = String(token || '').trim(); if (t.replace(/[^A-Za-z0-9]/g, '').length < 10) throw new Error('Escriba el código de acceso completo');
   const previo = ses; ses = { token: t, usuario: { nombre: '', rol: '' } };

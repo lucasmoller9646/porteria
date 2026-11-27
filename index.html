@@ -270,7 +270,7 @@ dl.datos .marca-e{--m:26px;margin-right:6px}
 <script>
 (function(){
 'use strict';
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 const ZONA = 'America/Asuncion';
 const TIPOS = [['camioneta', 'Camioneta', '🛻'], ['auto', 'Auto', '🚗'], ['camion', 'Camión', '🚚'], ['moto', 'Moto', '🏍️'], ['bicicleta', 'Bicicleta', '🚲'], ['a_pie', 'A pie', '🚶'], ['maquinaria', 'Maquinaria agrícola', '🚜'], ['otro', 'Otro', '❔']];
 const TIPO = {}; TIPOS.forEach(t => TIPO[t[0]] = { txt: t[1], ico: t[2] });
@@ -320,6 +320,19 @@ const idb = (() => {
 let cfg = Object.assign({ endpoint: '', tema: 'dark', porton: '', disp: '' }, ls.get('por.cfg', {}));
 if (!cfg.disp) { cfg.disp = nuevoId('d'); ls.set('por.cfg', cfg); }
 let ses = ls.get('por.ses', null);
+/* Dentro del Ypoti Campo: el app nativo pone el servidor (Supabase) y el código de acceso de este teléfono.
+   Fuera del app no hay YPOTI_CAMPO y todo sigue igual que siempre. */
+const YC = window.YPOTI_CAMPO && /^(https:\/\/|http:\/\/localhost[:/])\S+$/.test(window.YPOTI_CAMPO.endpoint || '') && String(window.YPOTI_CAMPO.token || '').length >= 10 ? window.YPOTI_CAMPO : null;
+if (YC) {
+  // Otro servidor: lo guardado del anterior no corresponde a esta base.
+  if (cfg.endpoint !== YC.endpoint) { ls.del('por.datos'); ls.del('por.veh'); }
+  cfg.endpoint = YC.endpoint; delete cfg.endpoint_manual; ls.set('por.cfg', cfg);
+  ses = { token: YC.token, usuario: ses && ses.token === YC.token && ses.usuario && ses.usuario.rol ? ses.usuario : (YC.usuario || { nombre: '', rol: '' }) };
+  ls.set('por.ses', ses);
+}
+/* Dentro del Ypoti Campo, cada registro se confirma con Face ID o huella (o la contraseña del app). */
+function identidad(texto) { return YC && window.YpotiCampo && window.YpotiCampo.confirmar ? Promise.resolve(window.YpotiCampo.confirmar(texto)).then(Boolean, () => false) : Promise.resolve(true); }
+async function conIdentidad(texto) { const ok = await identidad(texto); if (!ok) toast('No se confirmó: no se registró nada'); return ok; }
 const D_VACIO = () => ({ rev: '', vivo: [], chapas: [], params: { limite_paso_min: 40, limites: {}, modo_restricto: false, fase_implementacion: true }, config: { estancias: ['Ypoti', 'Itavera', 'Guayevi'], paso: 'De paso', portones: ['Arroyito', 'Azotey'], categorias: ['Director', 'Funcionario', 'Proveedor habitual', 'Vecino', 'Otro'], ia: false }, desfase: 0, ultSync: 0 });
 let D = Object.assign(D_VACIO(), ls.get('por.datos', {}));
 let cola = []; let serieDatos = 0;
@@ -396,7 +409,8 @@ async function api(body, opc) {
   finally { clearTimeout(to); }
 }
 /* Para las pantallas de consulta: devuelve la respuesta o lanza el error con el texto del servidor. */
-async function pedir(body, opc) { const r = await api(body, opc); if (!r || !r.ok) throw new Error((r && r.error) || 'el servidor no respondió'); return r; }
+const PIDE_IDENTIDAD = { anular: 'Anular el registro', cerrar: 'Cerrar sin salida', periodico_corregir: 'Corregir el paso', usuario_guardar: 'Guardar el usuario', chapa_guardar: 'Guardar la chapa', chapa_borrar: 'Quitar la chapa', param_guardar: 'Cambiar la configuración' };
+async function pedir(body, opc) { if (body && PIDE_IDENTIDAD[body.accion] && !(await identidad(PIDE_IDENTIDAD[body.accion]))) throw new Error('No se confirmó: no se guardó nada'); const r = await api(body, opc); if (!r || !r.ok) throw new Error((r && r.error) || 'el servidor no respondió'); return r; }
 function aplicarEstado(r) {
   if (!r || !r.ok) return;
   if (r.hora) { D.desfase = r.hora - Date.now(); D.ultSync = Date.now(); }
@@ -587,7 +601,7 @@ setInterval(() => { if (document.visibilityState === 'visible') { sincronizar();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sincronizar(); enviarCola(); buscarActualizacion(); } });
 
 /* ---------- sesión ---------- */
-function sesionVencida(msg) { ses = null; ls.del('por.ses'); D = D_VACIO(); ls.del('por.datos'); VEH_IX = {}; ls.del('por.veh'); serieDatos++; raiz('ingreso', { error: msg || 'La sesión terminó' }); }
+function sesionVencida(msg) { if (YC && window.YpotiCampo && window.YpotiCampo.renovar) { window.YpotiCampo.renovar(msg || ''); return; } ses = null; ls.del('por.ses'); D = D_VACIO(); ls.del('por.datos'); VEH_IX = {}; ls.del('por.veh'); serieDatos++; raiz('ingreso', { error: msg || 'La sesión terminó' }); }
 async function entrarCon(token) {
   const t = String(token || '').trim(); if (t.replace(/[^A-Za-z0-9]/g, '').length < 10) throw new Error('Escriba el código de acceso completo');
   const previo = ses; ses = { token: t, usuario: { nombre: '', rol: '' } };
@@ -722,6 +736,7 @@ ACC['sc-tipo'] = el => { const a = vistaActual().args; if (a.sentido === 'entrad
 /* ---------- periódico ---------- */
 async function pasoPeriodico(c) {
   if (!exigirPorton()) return; clearTimeout(periodicoT);
+  if (!(await conIdentidad('Registrar el paso del periódico'))) return;
   if (ultimoPeriodico.chapa === c && Date.now() - ultimoPeriodico.t < 4000) return; // solo evita el doble toque ultimoPeriodico = { chapa: c, t: Date.now() };
   const lista = chapaLista(c) || {}; const pid = nuevoId('p'); const sentido = abiertoPorChapa(c) ? 'salida' : 'entrada';
   const args = { tipo: 'periodico', chapa: c, sentido: sentido, pid: pid, quien: periodicoTxt(lista), hasta: lista.hasta || '', hora: ahora(), movId: '' };
@@ -924,7 +939,7 @@ ACC['f-registrar'] = async el => {
   if (restr && f.otras > 0 && docsFaltan('f', f.otras)) faltan.push(['acomp', 'la cédula de cada acompañante (o marcar que no presentó documento)']);
   if (f.carga === null) faltan.push(['carga', 'si lleva carga o no']);
   if (faltan.length) { $('#f-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(x => h(x[1])).join('; ') + '.</div>'; let b = $('#blk-' + faltan[0][0]); if (!b && vistaActual().nombre === 'reingreso') { reemplazar('entrada', { nueva: f.id }); $('#f-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(x => h(x[1])).join('; ') + '.</div>'; b = $('#blk-' + faltan[0][0]); } if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-  if (!exigirPorton()) return; el.disabled = true;
+  if (!exigirPorton()) return; el.disabled = true; if (!(await conIdentidad('Confirmar el registro'))) { el.disabled = false; return; }
   const chapa = f.sinChapa ? '' : f.chapa; const hora = Date.now();
   const mov = { id: f.id, tipo: f.tipo, chapa: chapa, destino: f.destino, motivo: paso ? 'De paso' : f.motivo, motivo_detalle: f.motivo_detalle.trim(), conductor_nombre: f.conductor_nombre.trim(), conductor_ci: String(f.conductor_ci).trim(), sin_documento: f.sin_documento, otras_personas: f.otras, carga: f.carga === true, carga_detalle: f.carga === true ? f.carga_detalle.trim() : '', porton: porton(), hora_tel_ms: hora, mini: f.mini || '', descripcion: String(f.descripcion || '').trim(), chapa_ia: f.chapa_ia, ci_ia: f.ci_ia, foto_vehiculo: '', foto_ci: '', foto_carga: '', reingreso: !!f.ant };
   const fotos = {}; ['vehiculo', 'ci', 'carga'].forEach(k => { const x = f.fotos[k]; if (!x || (k === 'carga' && f.carga !== true) || (k === 'ci' && f.sin_documento)) return; if (x.id) mov['foto_' + k] = x.id; else fotos[k] = x.data; });
@@ -1039,7 +1054,7 @@ ACC['s-registrar'] = async el => {
   if (exc && !x.fx.frente) faltan.push('la foto del frente del vehículo');
   if (exc && !x.fx.baul) faltan.push('la foto del baúl o de la carga');
   if (faltan.length) { $('#s-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(h).join('; ') + '.</div>'; if (x.personas === null) $('#blk-sal').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-  if (!exigirPorton()) return; el.disabled = true;
+  if (!exigirPorton()) return; el.disabled = true; if (!(await conIdentidad('Confirmar el registro'))) { el.disabled = false; return; }
   const sid = nuevoId('s'); const ms = ahora() - m.entrada_ms; const dif = m.periodico !== 'si' && m.personas && String(x.personas) !== String(m.personas);
   const fotos = {}; const cuerpo = { sal_id: sid, id: m.id, chapa: m.chapa, personas_salida: x.personas, salida_obs: x.obs.trim(), revisado: [x.doc || todos ? 'documentos' : '', x.baul || exc ? 'baul' : ''].filter(Boolean), porton: porton(), hora_tel_ms: Date.now(), foto_salida: '', foto_baul: '' };
   if (todos) cuerpo.docs_salida = docsPayload('s', x.personas, fotos, 'sdoc');
@@ -1089,7 +1104,7 @@ ACC['ss-registrar'] = async el => {
   if (restr && x.personas > 0 && docsFaltan('ss', x.personas)) faltan.push('la foto de la cédula de cada persona que sale (o marcar que no presentó documento)');
   if (faltan.length) { $('#ss-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(h).join('; ') + '.</div>'; return; }
   const ab = abiertoPorChapa(x.chapa); if (ab) { toast('Esa chapa sí figura adentro: abriendo su salida'); SS = null; return reemplazar('salida', { id: ab.id }); }
-  if (!exigirPorton()) return; el.disabled = true;
+  if (!exigirPorton()) return; el.disabled = true; if (!(await conIdentidad('Confirmar el registro'))) { el.disabled = false; return; }
   const cuerpo = { sal_id: x.sid, chapa: x.chapa, sin_entrada: true, personas_salida: x.personas, salida_obs: x.obs.trim(), conductor_nombre: x.nombre.trim(), conductor_ci: String(x.ci).trim(), revisado: [x.doc ? 'documentos' : '', x.baul ? 'baul' : ''].filter(Boolean), tipo: x.tipo || (x.chapa ? 'otro' : 'a_pie'), porton: porton(), hora_tel_ms: Date.now(), mini: x.mini || '', foto_salida: x.foto && x.foto.id ? x.foto.id : '' };
   const fotos = {}; if (x.foto && !x.foto.id) fotos.salida = x.foto.data; if (restr) cuerpo.docs_salida = docsPayload('ss', x.personas, fotos, 'sdoc'); if (Object.keys(fotos).length) cuerpo.fotos = fotos;
   await encolar('salida', cuerpo, x.sid); SS = null;
@@ -1237,7 +1252,7 @@ VISTAS.mas = {
   }
 };
 ACC.tema = () => { cfg.tema = cfg.tema === 'light' ? 'dark' : 'light'; guardarCfg(); document.documentElement.setAttribute('data-theme', cfg.tema); pintar(true); };
-ACC.salir = async () => { if (cola.length && !(await confirmar('Hay ' + cola.length + ' registro(s) sin enviar en este teléfono. Si cierra la sesión quedan guardados y se envían cuando vuelva a entrar con el mismo código. ¿Cerrar igual?', 'Cerrar sesión'))) return; VEH_IX = {}; ls.del('por.veh'); ses = null; ls.del('por.ses'); D = D_VACIO(); ls.del('por.datos'); serieDatos++; raiz('ingreso', {}); };
+ACC.salir = async () => { if (YC && window.YpotiCampo && window.YpotiCampo.inicio) { window.YpotiCampo.inicio(); return; } if (cola.length && !(await confirmar('Hay ' + cola.length + ' registro(s) sin enviar en este teléfono. Si cierra la sesión quedan guardados y se envían cuando vuelva a entrar con el mismo código. ¿Cerrar igual?', 'Cerrar sesión'))) return; VEH_IX = {}; ls.del('por.veh'); ses = null; ls.del('por.ses'); D = D_VACIO(); ls.del('por.datos'); serieDatos++; raiz('ingreso', {}); };
 ACC['ir-pendientes'] = () => ir('pendientes'); ACC['ir-usuarios'] = () => ir('usuarios'); ACC['ir-chapas'] = () => ir('chapas'); ACC['ir-parametros'] = () => ir('parametros'); ACC['ir-whatsapp'] = () => ir('whatsapp');
 VISTAS.pendientes = {
   html: () => '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Pendientes de envío</h2><p class="hint">Lo que se registró sin señal queda guardado en este teléfono y se envía solo cuando vuelve la conexión.</p>' +
@@ -1387,7 +1402,7 @@ async function buscarActualizacion(manual) {
 }
 ACC['actualizar-app'] = () => buscarActualizacion(true);
 const URL_OK = u => /^https:\/\/\S+$/.test(u) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(u);
-async function leerConfig() { try { const r = await fetch('config.json?v=' + Date.now(), { cache: 'no-store' }); if (r.ok) { const c = await r.json(); if (c && c.endpoint && URL_OK(c.endpoint) && c.endpoint !== cfg.endpoint) { cfg.endpoint = c.endpoint; delete cfg.endpoint_manual; guardarCfg(); } } } catch (e) {} }
+async function leerConfig() { if (YC) return; try { const r = await fetch('config.json?v=' + Date.now(), { cache: 'no-store' }); if (r.ok) { const c = await r.json(); if (c && c.endpoint && URL_OK(c.endpoint) && c.endpoint !== cfg.endpoint) { cfg.endpoint = c.endpoint; delete cfg.endpoint_manual; guardarCfg(); } } } catch (e) {} }
 async function cargarCola() { try { cola = (await idb.todos('cola')).sort((a, b) => a.creado - b.creado); } catch (e) { cola = []; } serieDatos++; pintarRed(); }
 setInterval(() => { buscarActualizacion(false); }, 15 * 60000);
 setInterval(() => { if (actPendiente) aplicarActualizacion(); }, 20000);

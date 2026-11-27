@@ -12,7 +12,7 @@ VISTAS.mas = {
   }
 };
 ACC.tema = () => { cfg.tema = cfg.tema === 'light' ? 'dark' : 'light'; guardarCfg(); document.documentElement.setAttribute('data-theme', cfg.tema); pintar(true); };
-ACC.salir = async () => { if (cola.length && !(await confirmar('Hay ' + cola.length + ' registro(s) sin enviar en este teléfono. Si cierra la sesión quedan guardados y se envían cuando vuelva a entrar con el mismo código. ¿Cerrar igual?', 'Cerrar sesión'))) return; VEH_IX = {}; ls.del('por.veh'); ses = null; ls.del('por.ses'); D = D_VACIO(); ls.del('por.datos'); serieDatos++; raiz('ingreso', {}); };
+ACC.salir = async () => { if (YC && window.YpotiCampo && window.YpotiCampo.inicio) { window.YpotiCampo.inicio(); return; } if (cola.length && !(await confirmar('Hay ' + cola.length + ' registro(s) sin enviar en este teléfono. Si cierra la sesión quedan guardados y se envían cuando vuelva a entrar con el mismo código. ¿Cerrar igual?', 'Cerrar sesión'))) return; VEH_IX = {}; ls.del('por.veh'); ses = null; ls.del('por.ses'); D = D_VACIO(); ls.del('por.datos'); serieDatos++; raiz('ingreso', {}); };
 ACC['ir-pendientes'] = () => ir('pendientes'); ACC['ir-usuarios'] = () => ir('usuarios'); ACC['ir-chapas'] = () => ir('chapas'); ACC['ir-parametros'] = () => ir('parametros'); ACC['ir-whatsapp'] = () => ir('whatsapp');
 VISTAS.pendientes = {
   html: () => '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Pendientes de envío</h2><p class="hint">Lo que se registró sin señal queda guardado en este teléfono y se envía solo cuando vuelve la conexión.</p>' +
@@ -162,7 +162,7 @@ async function buscarActualizacion(manual) {
 }
 ACC['actualizar-app'] = () => buscarActualizacion(true);
 const URL_OK = u => /^https:\/\/\S+$/.test(u) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(u);
-async function leerConfig() { try { const r = await fetch('config.json?v=' + Date.now(), { cache: 'no-store' }); if (r.ok) { const c = await r.json(); if (c && c.endpoint && URL_OK(c.endpoint) && c.endpoint !== cfg.endpoint) { cfg.endpoint = c.endpoint; delete cfg.endpoint_manual; guardarCfg(); } } } catch (e) {} }
+async function leerConfig() { if (YC) return; try { const r = await fetch('config.json?v=' + Date.now(), { cache: 'no-store' }); if (r.ok) { const c = await r.json(); if (c && c.endpoint && URL_OK(c.endpoint) && c.endpoint !== cfg.endpoint) { cfg.endpoint = c.endpoint; delete cfg.endpoint_manual; guardarCfg(); } } } catch (e) {} }
 async function cargarCola() { try { cola = (await idb.todos('cola')).sort((a, b) => a.creado - b.creado); } catch (e) { cola = []; } serieDatos++; pintarRed(); }
 setInterval(() => { buscarActualizacion(false); }, 15 * 60000);
 setInterval(() => { if (actPendiente) aplicarActualizacion(); }, 20000);

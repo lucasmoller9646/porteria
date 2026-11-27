@@ -4,7 +4,15 @@ App de campo para los porteros de guardia de los dos portones que comparten las 
 
 Sigue la misma receta de los otros apps de campo (Registro de manejo, Orden de compra, Maquinaria): un PWA que funciona sin señal y un servidor en Google Apps Script con su propia planilla y su propia carpeta de Drive.
 
-- **Versión**: app 1.2.0 · servidor 1.2.0
+- **Versión**: app 1.4.0 · servidor 1.3.0 (Apps Script) · servidor 2.0.0 (Supabase, dentro del Ypoti Campo)
+
+## Novedades 1.4.0 · Dentro del Ypoti Campo (27/11/2026)
+- Abierto dentro del app **Ypoti Campo**, el app web recibe del app nativo (`window.YPOTI_CAMPO`) la dirección del servidor nuevo en **Supabase** y un código de acceso propio de ese teléfono: no pide el código y no lee `config.json`.
+- Cada registro (entrada, salida, periódico) y cada cambio de administración se confirma con **Face ID o huella** (o la contraseña del Ypoti Campo) por `window.YpotiCampo.confirmar`. Sin confirmar, no se registra nada.
+- Si el código deja de valer, el app web le pide uno nuevo al Ypoti Campo en lugar de mostrar el ingreso.
+- Los avisos de WhatsApp pasan a ser notificaciones del Ypoti Campo.
+- **Fuera del Ypoti Campo todo sigue igual**: mismo servidor (Apps Script), misma planilla y mismo ingreso con código.
+- `servidor/supabase-porteria.ts`: copia generada del servidor nuevo (la fuente está en el repositorio del Ypoti Campo). No contiene claves.
 - **App**: `index.html`, `sw.js`, `manifest.webmanifest`, `config.json`, iconos (se arman con `python3 build.py` desde `fuente/`)
 - **Servidor**: `servidor/porteria.gs` (un solo archivo; no contiene claves, chapas ni teléfonos)
 - **Pruebas**: `pruebas/` (el servidor real corre sobre un emulador de Apps Script; el app se prueba en Chrome)
