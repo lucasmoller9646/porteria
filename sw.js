@@ -1,7 +1,7 @@
 // Service worker de la Portería: deja el app disponible sin conexión y se actualiza solo.
 // La página (index.html) se pide SIEMPRE primero a la red; si no hay señal, se usa la guardada. Así cada versión nueva que se
 // sube a GitHub llega sola, sin desinstalar el app. El app compara APP_VERSION de este archivo con la suya y se recarga en un momento seguro.
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 const PREFIJO = 'porteria-';
 const CACHE = PREFIJO + APP_VERSION;
 const FILES = ['./', './index.html', './manifest.webmanifest', './icono-192.png', './icono-512.png'];

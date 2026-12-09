@@ -289,6 +289,24 @@ r = E.post({ accion: 'salida', token: P2, sal_id: id('s'), id: mN.id, personas_s
 E.post({ accion: 'param_guardar', token: ADMIN, clave: 'modo_restricto', valor: 'no' });
 paso('modo restricto y límite por motivo: cédulas de los acompañantes, alerta al vencer, protocolo de salida completo o incompleto');
 
+/* el token queda visible en la hoja usuarios; periódicos con vehículo y foto del baúl */
+{ const fu = E.tabla('usuarios').filter(x => x.rol === 'admin')[0]; assert.strictEqual(fu.token, ADMIN, 'el token del administrador queda en la hoja');
+  const ru = E.post({ accion: 'usuario_guardar', token: ADMIN, usuario: { nombre: 'Portero Visible', rol: 'portero', porton: 'Azotey' } }); assert(ru.ok && ru.token);
+  assert.strictEqual(E.tabla('usuarios').filter(x => x.nombre === 'Portero Visible')[0].token, ru.token);
+  assert(!JSON.stringify(E.post({ accion: 'usuarios_lista', token: ADMIN })).includes(ru.token), 'el app no recibe los tokens de los demás');
+  const idU = E.tabla('usuarios').filter(x => x.nombre === 'Portero Visible')[0].id; const r2 = E.post({ accion: 'usuario_guardar', token: ADMIN, usuario: { id: idU, nombre: 'Portero Visible', rol: 'portero', porton: 'Azotey' }, nuevo_token: true });
+  assert(r2.token && r2.token !== ru.token && E.tabla('usuarios').filter(x => x.id === idU)[0].token === r2.token, 'el código nuevo reemplaza al anterior en la hoja');
+  assert(E.post({ accion: 'chapa_guardar', token: ADMIN, chapa: 'VEH 101', tipo: 'periodico', categoria: 'Funcionario', titular: 'Prueba', vehiculo: 'camioneta' }).ok);
+  assert(E.post({ accion: 'chapa_guardar', token: ADMIN, chapa: 'VEH 102', tipo: 'periodico', categoria: 'Funcionario', titular: 'Sin vehículo' }).ok);
+  let rs = E.post({ accion: 'sync', token: P2 }); assert.strictEqual(rs.chapas.filter(c => c.chapa === 'VEH101')[0].vehiculo, 'camioneta');
+  const pidA = id('p'); r = E.post({ accion: 'paso_periodico', token: P2, pid: pidA, chapa: 'VEH101', porton: 'Arroyito', fotos: { baul: JPG } }); assert(r.ok && r.sentido === 'entrada', r.error);
+  let vp = E.tabla('vivo').filter(x => x.id === pidA)[0]; assert(vp.foto_carga && vp.tipo === 'camioneta', 'entrada del periódico con la foto del baúl');
+  E.avanzar(60000); r = E.post({ accion: 'paso_periodico', token: P2, pid: id('p'), chapa: 'VEH101', porton: 'Azotey', fotos: { baul: JPG } }); assert(r.ok && r.sentido === 'salida');
+  vp = E.tabla('vivo').filter(x => x.id === pidA)[0]; assert(vp.estado === 'salio' && vp.foto_baul && vp.foto_baul !== vp.foto_carga, 'salida del periódico con su foto del baúl');
+  r = E.post({ accion: 'paso_periodico', token: P2, pid: id('p'), chapa: 'VEH102', porton: 'Arroyito', vehiculo: 'moto' }); assert(r.ok);
+  assert.strictEqual(E.tabla('chapas').filter(c => c.chapa === 'VEH102')[0].vehiculo, 'moto', 'el vehículo que eligió el portero queda en la lista'); }
+paso('token visible en la hoja; periódicos con vehículo y foto del baúl a la entrada y a la salida');
+
 /* token nuevo y baja */
 const uY = E.post({ accion: 'usuarios_lista', token: ADMIN }).usuarios.filter(u => u.nombre === 'Director Ypoti')[0];
 r = E.post({ accion: 'usuario_guardar', token: ADMIN, usuario: Object.assign({}, uY), nuevo_token: true }); assert(r.ok && r.token && r.token !== VY); assert(E.post({ accion: 'sync', token: VY }).sesion_invalida, 'el token viejo deja de valer'); assert(E.post({ accion: 'sync', token: r.token }).ok);

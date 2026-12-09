@@ -42,7 +42,7 @@
  * Actualización: pegar el archivo nuevo, guardar, ejecutar "instalar" (agrega hojas y columnas nuevas sin tocar los
  *   datos) y Implementar › Administrar implementaciones › lápiz › Versión "Nueva versión" › Implementar.
  */
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const CONFIG = {
   FOLDER_ID: '',           // vacío = se crea sola la carpeta CARPETA_NOMBRE en "Mi unidad" (el id queda en Propiedades)
   CARPETA_NOMBRE: 'Portería Arroyito-Azotey (base de datos)',
@@ -68,9 +68,9 @@ const COLS_MOV = ['id', 'estado', 'periodico', 'fecha', 'entrada_en', 'chapa', '
   'acompanantes', 'docs_salida', 'foto_baul', 'limite_min', 'protocolo'];
 const LIVIANAS = 14;
 const CAB = {
-  usuarios: ['id', 'nombre', 'rol', 'telefono', 'idioma', 'estancias', 'avisos', 'porton', 'token_hash', 'token_pista', 'activo', 'nota', 'creado_en', 'creado_por', 'ultimo_acceso'],
+  usuarios: ['id', 'nombre', 'rol', 'telefono', 'idioma', 'estancias', 'avisos', 'porton', 'token', 'token_hash', 'token_pista', 'activo', 'nota', 'creado_en', 'creado_por', 'ultimo_acceso'],
   vivo: COLS_MOV.concat(['mini', 'hoja', 'fila']),
-  chapas: ['chapa', 'tipo', 'categoria', 'titular', 'estancia', 'hasta', 'nota', 'activo', 'agregado_por', 'agregado_en'],
+  chapas: ['chapa', 'tipo', 'categoria', 'titular', 'estancia', 'hasta', 'nota', 'activo', 'agregado_por', 'agregado_en', 'vehiculo'],
   vehiculos: ['chapa', 'visitas', 'primera_vez', 'ultima_entrada', 'ultimo_destino', 'ultimo_motivo', 'ultimo_tipo', 'ultimo_conductor', 'ultima_ci', 'ultima_descripcion', 'ultimo_sentido', 'ultima_foto_ci',
     'ultimo_detalle', 'ultimas_otras', 'ultima_carga', 'ultima_carga_detalle', 'ultima_foto_mini', 'ultima_foto_vehiculo', 'ultima_ms', 'actualizado_ms'],
   parametros: ['clave', 'valor', 'descripcion'],
@@ -273,7 +273,7 @@ function estado_(u, b, forzar) {
   const rev = rev_(); const base = { ok: true, v: VERSION, hora: Date.now(), usuario: pub_(u), rev: rev };
   if (!forzar && String(b.rev || '') === rev) { base.igual = true; return base; }
   base.vivo = leer_('vivo').filas.map(vivoPub_);
-  base.chapas = u.rol === 'visor' ? [] : leer_('chapas').filas.filter(c => si_(c.activo)).map(c => ({ chapa: c.chapa, tipo: c.tipo, categoria: c.categoria, titular: c.titular, estancia: c.estancia, hasta: String(c.hasta || '').slice(0, 10), nota: c.nota }));
+  base.chapas = u.rol === 'visor' ? [] : leer_('chapas').filas.filter(c => si_(c.activo)).map(c => ({ chapa: c.chapa, tipo: c.tipo, categoria: c.categoria, titular: c.titular, estancia: c.estancia, hasta: String(c.hasta || '').slice(0, 10), nota: c.nota, vehiculo: c.vehiculo || '' }));
   const p = parametros_(); base.params = { limite_paso_min: limitePaso_(), limites: limites_(p), modo_restricto: si_(p.modo_restricto), fase_implementacion: si_(p.fase_implementacion), todos: esAdmin_(u) ? p : undefined };
   base.config = { estancias: CONFIG.ESTANCIAS, paso: CONFIG.PASO, portones: CONFIG.PORTONES, categorias: CONFIG.CATEGORIAS, motivos: CONFIG.MOTIVOS, hoy: dia_(Date.now()), ia: !!prop_('ANTHROPIC_API_KEY') };
   // Vehículos conocidos: el teléfono guarda el índice y decide solo, sin esperar al servidor. Va solo lo que cambió desde la última vez.
@@ -536,8 +536,11 @@ function pasoPeriodico_(u, b) {
     const chapa = normChapa_(b.chapa); const lista = chapaLista_(chapa); exigir_(lista && lista.tipo === 'periodico', 'Esa chapa no está en la lista de periódicos o se le venció el plazo');
     const porton = CONFIG.PORTONES.indexOf(b.porton) >= 0 ? b.porton : ''; exigir_(porton, 'Falta elegir el portón');
     const ms = horaTel_(b); let v = abiertoPorChapa_(chapa); let sentido, id;
-    if (v) { sentido = 'salida'; id = v.id; v.estado = 'salio'; v.salida_en = iso_(ms); v.salida_ms = String(ms); v.salida_porton = porton; v.salida_por = u.nombre; v.salida_por_id = u.id; v.minutos = String(Math.max(0, Math.round((ms - Number(v.entrada_ms)) / 60000))); v.mini = ''; guardarMov_(v); }
-    else { sentido = 'entrada'; id = pid; const ant = leer_('vehiculos').filas.filter(x => x.chapa === chapa)[0]; v = { id: pid, estado: 'adentro', periodico: 'si', fecha: dia_(ms), entrada_en: iso_(ms), chapa: chapa, conductor_nombre: txt_(lista.titular, 120), destino: CONFIG.ESTANCIAS.indexOf(lista.estancia) >= 0 ? lista.estancia : '', motivo: 'Periódico', motivo_detalle: txt_(lista.categoria, 40), tipo: (ant && CONFIG.TIPOS.indexOf(ant.ultimo_tipo) >= 0 && ant.ultimo_tipo) || 'camioneta', descripcion: ant ? txt_(ant.ultima_descripcion, 80) : '', entrada_porton: porton, salida_porton: '', alertas: '', entrada_ms: String(ms), entrada_por: u.nombre, entrada_por_id: u.id, entrada_recibida_en: iso_(Date.now()), app_version: txt_(b.appv, 12) }; nuevaFila_(v, ''); }
+    // El vehículo de la chapa: el de la lista; si no figura, el que eligió el portero (y queda guardado en la lista).
+    const veh = CONFIG.TIPOS.indexOf(lista.vehiculo) >= 0 ? lista.vehiculo : CONFIG.TIPOS.indexOf(b.vehiculo) >= 0 ? b.vehiculo : '';
+    if (veh && !lista.vehiculo) { const tc = leer_('chapas'); const fc = tc.filas.filter(x => x.chapa === chapa)[0]; if (fc) { fc.vehiculo = veh; escribir_('chapas', fc); } }
+    if (v) { sentido = 'salida'; id = v.id; v.foto_baul = fotoDe_({ id: v.id, foto_baul: b.foto_baul }, b.fotos, 'baul'); v.estado = 'salio'; v.salida_en = iso_(ms); v.salida_ms = String(ms); v.salida_porton = porton; v.salida_por = u.nombre; v.salida_por_id = u.id; v.minutos = String(Math.max(0, Math.round((ms - Number(v.entrada_ms)) / 60000))); v.mini = ''; guardarMov_(v); }
+    else { sentido = 'entrada'; id = pid; const ant = leer_('vehiculos').filas.filter(x => x.chapa === chapa)[0]; v = { id: pid, estado: 'adentro', periodico: 'si', fecha: dia_(ms), entrada_en: iso_(ms), chapa: chapa, conductor_nombre: txt_(lista.titular, 120), destino: CONFIG.ESTANCIAS.indexOf(lista.estancia) >= 0 ? lista.estancia : '', motivo: 'Periódico', motivo_detalle: txt_(lista.categoria, 40), tipo: veh || (ant && CONFIG.TIPOS.indexOf(ant.ultimo_tipo) >= 0 && ant.ultimo_tipo) || 'camioneta', foto_carga: fotoDe_({ id: pid, foto_baul: b.foto_baul }, b.fotos, 'baul'), descripcion: ant ? txt_(ant.ultima_descripcion, 80) : '', entrada_porton: porton, salida_porton: '', alertas: '', entrada_ms: String(ms), entrada_por: u.nombre, entrada_por_id: u.id, entrada_recibida_en: iso_(Date.now()), app_version: txt_(b.appv, 12) }; nuevaFila_(v, ''); }
     const t = leer_('vehiculos'); const ix = t.filas.filter(x => x.chapa === chapa)[0]; if (ix) { ix.ultimo_sentido = sentido; escribir_('vehiculos', ix); } else indiceVehiculo_(v, sentido);
     const r = { mov_id: id, sentido: sentido, titular: lista.titular || '', categoria: lista.categoria || '' };
     marcarProcesado_('pat_' + pid); const c = cache_(); if (c) try { c.put('pat_r_' + pid, JSON.stringify(r), 21600); } catch (e) {}
@@ -660,8 +663,8 @@ function usuarioGuardar_(u, b) {
     const est = lista_(d.estancias).filter(e => e === '*' || CONFIG.ESTANCIAS.indexOf(e) >= 0);
     const datos = { nombre: nombre, rol: rol, telefono: tel, idioma: d.idioma === 'pt_BR' ? 'pt_BR' : 'es', estancias: est.join(','), avisos: d.avisos === 'no' || d.avisos === false ? 'no' : 'si', porton: CONFIG.PORTONES.indexOf(d.porton) >= 0 ? d.porton : '', activo: activo ? 'si' : 'no', nota: txt_(d.nota, 200) };
     let token = '';
-    if (!f) { token = tokenNuevo_(); f = Object.assign({ id: nuevoId_('u'), token_hash: hashToken_(token), token_pista: token.slice(-4), creado_en: iso_(Date.now()), creado_por: u.nombre, ultimo_acceso: '' }, datos); agregar_('usuarios', f); log_(u, 'usuario_nuevo', f.id, nombre + ' · ' + rol, b.appv); }
-    else { Object.assign(f, datos); if (b.nuevo_token) { token = tokenNuevo_(); f.token_hash = hashToken_(token); f.token_pista = token.slice(-4); } escribir_('usuarios', f); log_(u, b.nuevo_token ? 'usuario_token' : 'usuario_editar', f.id, nombre + ' · ' + rol + (activo ? '' : ' · baja'), b.appv); }
+    if (!f) { token = tokenNuevo_(); f = Object.assign({ id: nuevoId_('u'), token: token, token_hash: hashToken_(token), token_pista: token.slice(-4), creado_en: iso_(Date.now()), creado_por: u.nombre, ultimo_acceso: '' }, datos); agregar_('usuarios', f); log_(u, 'usuario_nuevo', f.id, nombre + ' · ' + rol, b.appv); }
+    else { Object.assign(f, datos); if (b.nuevo_token) { token = tokenNuevo_(); f.token = token; f.token_hash = hashToken_(token); f.token_pista = token.slice(-4); } escribir_('usuarios', f); log_(u, b.nuevo_token ? 'usuario_token' : 'usuario_editar', f.id, nombre + ' · ' + rol + (activo ? '' : ' · baja'), b.appv); }
     olvidarUsuarios_();
     const r = usuariosLista_(u); r.id = f.id; if (token) { r.token = token; r.enlace = (prop_('APP_URL') || CONFIG.APP_URL) + '#t=' + token; }
     return r;
@@ -675,7 +678,7 @@ function chapaGuardar_(u, b) {
   else if (hasta) { exigir_(/^\d{4}-\d{2}-\d{2}$/.test(hasta), 'La fecha de vencimiento no es válida'); exigir_(hasta >= dia_(Date.now()), 'La fecha de vencimiento ya pasó'); }
   return conCandado_(() => {
     const t = leer_('chapas'); const f = t.filas.filter(x => x.chapa === chapa)[0];
-    const datos = { chapa: chapa, tipo: tipo, categoria: tipo === 'periodico' ? (txt_(b.categoria, 40) || 'Otro') : '', titular: txt_(b.titular, 80), estancia: tipo === 'periodico' && CONFIG.ESTANCIAS.indexOf(b.estancia) >= 0 ? b.estancia : '', hasta: hasta, nota: txt_(b.nota, 200), activo: 'si', agregado_por: u.nombre, agregado_en: iso_(Date.now()) };
+    const datos = { chapa: chapa, tipo: tipo, categoria: tipo === 'periodico' ? (txt_(b.categoria, 40) || 'Otro') : '', titular: txt_(b.titular, 80), estancia: tipo === 'periodico' && CONFIG.ESTANCIAS.indexOf(b.estancia) >= 0 ? b.estancia : '', hasta: hasta, nota: txt_(b.nota, 200), vehiculo: CONFIG.TIPOS.indexOf(b.vehiculo) >= 0 ? b.vehiculo : '', activo: 'si', agregado_por: u.nombre, agregado_en: iso_(Date.now()) };
     if (f) { Object.assign(f, datos); escribir_('chapas', f); } else agregar_('chapas', datos);
     subirRev_(); log_(u, 'chapa_guardar', chapa, tipo + (datos.categoria ? ' · ' + datos.categoria : '') + (datos.titular ? ' · ' + datos.titular : '') + (hasta ? ' · hasta ' + hasta : tipo === 'periodico' ? ' · sin plazo' : ''), b.appv);
     return estado_(u, b, true);
@@ -860,8 +863,8 @@ function instalar() {
   const chapas = leer_('chapas').filas.map(f => f.chapa);
   lista_(prop_('CHAPAS_INICIALES')).map(normChapa_).filter(c => c.length >= 5 && chapas.indexOf(c) < 0).forEach(c => { agregar_('chapas', { chapa: c, tipo: 'periodico', categoria: 'Director', titular: 'Dirección', estancia: '', hasta: '', nota: 'Cargada en la instalación', activo: 'si', agregado_por: 'instalación', agregado_en: iso_(Date.now()) }); console.log('Chapa periódica cargada (Director, sin plazo): ' + fmtChapa_(c)); });
   if (!leer_('usuarios').filas.some(f => f.rol === 'admin' && si_(f.activo))) {
-    const token = tokenNuevo_(); agregar_('usuarios', { id: nuevoId_('u'), nombre: prop_('ADMIN_NOMBRE') || 'Administrador', rol: 'admin', telefono: '', idioma: 'es', estancias: '*', avisos: 'si', porton: '', token_hash: hashToken_(token), token_pista: token.slice(-4), activo: 'si', nota: 'Primer administrador', creado_en: iso_(Date.now()), creado_por: 'instalación', ultimo_acceso: '' });
-    console.log('=== TOKEN DEL ADMINISTRADOR (aparece solo esta vez; guárdelo): ' + token + ' ===');
+    const token = tokenNuevo_(); agregar_('usuarios', { id: nuevoId_('u'), nombre: prop_('ADMIN_NOMBRE') || 'Administrador', rol: 'admin', telefono: '', idioma: 'es', estancias: '*', avisos: 'si', porton: '', token: token, token_hash: hashToken_(token), token_pista: token.slice(-4), activo: 'si', nota: 'Primer administrador', creado_en: iso_(Date.now()), creado_por: 'instalación', ultimo_acceso: '' });
+    console.log('=== TOKEN DEL ADMINISTRADOR: ' + token + ' === (también queda en la hoja usuarios, columna token)');
   }
   olvidarUsuarios_(); subirRev_(); proxPaso_();
   const ts = ScriptApp.getProjectTriggers().map(t => t.getHandlerFunction());
@@ -872,9 +875,9 @@ function instalar() {
   console.log('IA (lectura de chapa y cédula): ' + (prop_('ANTHROPIC_API_KEY') ? 'configurada' : 'FALTA ANTHROPIC_API_KEY (el app funciona igual, pero sin lectura automática)'));
   console.log('WhatsApp: ' + (prop_('WHATSAPP_TOKEN') ? 'token cargado' : 'FALTA WHATSAPP_TOKEN') + (prop_('WHATSAPP_PHONE_ID') && prop_('WHATSAPP_WABA_ID') ? '' : ' · FALTAN WHATSAPP_PHONE_ID y/o WHATSAPP_WABA_ID') + ' · WHATSAPP_ACTIVO = ' + (prop_('WHATSAPP_ACTIVO') || '(vacío: solo simula)'));
 }
-/** Si se perdió el token del administrador: crea uno nuevo para el primer administrador activo y lo muestra una vez. */
+/** Si se perdió el token del administrador: crea uno nuevo para el primer administrador activo. Queda en la columna «token» de la hoja usuarios. */
 function nuevoTokenAdmin() {
   const f = leer_('usuarios').filas.filter(x => x.rol === 'admin' && si_(x.activo))[0]; if (!f) { console.log('No hay administrador: ejecute instalar.'); return; }
-  const token = tokenNuevo_(); f.token_hash = hashToken_(token); f.token_pista = token.slice(-4); escribir_('usuarios', f); olvidarUsuarios_();
-  console.log('=== TOKEN NUEVO de ' + f.nombre + ' (aparece solo esta vez): ' + token + ' ===');
+  const token = tokenNuevo_(); f.token = token; f.token_hash = hashToken_(token); f.token_pista = token.slice(-4); escribir_('usuarios', f); olvidarUsuarios_();
+  console.log('=== TOKEN NUEVO de ' + f.nombre + ': ' + token + ' === (también queda en la hoja usuarios, columna token)');
 }
