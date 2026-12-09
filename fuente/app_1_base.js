@@ -63,7 +63,7 @@ if (YC) {
 /* Dentro del Ypoti Campo, cada registro se confirma con Face ID o huella (o la contraseña del app). */
 function identidad(texto) { return YC && window.YpotiCampo && window.YpotiCampo.confirmar ? Promise.resolve(window.YpotiCampo.confirmar(texto)).then(Boolean, () => false) : Promise.resolve(true); }
 async function conIdentidad(texto) { const ok = await identidad(texto); if (!ok) toast('No se confirmó: no se registró nada'); return ok; }
-const D_VACIO = () => ({ rev: '', vivo: [], chapas: [], params: { limite_paso_min: 40, limites: {}, modo_restricto: false, fase_implementacion: true }, config: { estancias: ['Ypoti', 'Itavera', 'Guayevi'], paso: 'De paso', portones: ['Arroyito', 'Azotey'], categorias: ['Director', 'Funcionario', 'Proveedor habitual', 'Vecino', 'Otro'], ia: false }, desfase: 0, ultSync: 0 });
+const D_VACIO = () => ({ rev: '', vivo: [], chapas: [], params: { limite_paso_min: 40, limites: {}, modo_restricto: false, baul_obligatorio: true, fase_implementacion: true }, config: { estancias: ['Ypoti', 'Itavera', 'Guayevi'], paso: 'De paso', portones: ['Arroyito', 'Azotey'], categorias: ['Director', 'Funcionario', 'Proveedor habitual', 'Vecino', 'Otro'], ia: false }, desfase: 0, ultSync: 0 });
 let D = Object.assign(D_VACIO(), ls.get('por.datos', {}));
 let cola = []; let serieDatos = 0;
 const guardarCfg = () => ls.set('por.cfg', cfg);
@@ -78,7 +78,8 @@ const limiteMs = () => (D.params.limite_paso_min || 40) * 60000;
 const limiteMsDe = m => m.periodico === 'si' || !m.entrada_ms ? 0 : m.destino === PASO() ? limiteMs() : (Number((D.params.limites || {})[m.motivo]) || 0) * 60000;
 const excedido = m => { const l = limiteMsDe(m); return l > 0 && ahora() - m.entrada_ms > l; };
 const limiteTxt = m => m.destino === PASO() ? 'de paso: ' + D.params.limite_paso_min + ' min' : (m.motivo || 'visita') + ': ' + fmtMin(limiteMsDe(m) / 60000);
-const restricto = () => D.params.modo_restricto === true;
+const restricto = () => D.params.modo_restricto === true; // alta seguridad · cédula de todos los ocupantes
+const baulOn = () => D.params.baul_obligatorio !== false; // alta seguridad · foto del baúl (autos y camionetas)
 /* Índice de vehículos conocidos: lo manda el servidor de a poco y queda en el teléfono, para decidir al instante qué pantalla abrir. */
 let VEH_IX = ls.get('por.veh', {});
 const vehDesde = () => { let m = 0; for (const k in VEH_IX) if (VEH_IX[k].am > m) m = VEH_IX[k].am; return m; };

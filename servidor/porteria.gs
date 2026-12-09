@@ -42,7 +42,7 @@
  * Actualización: pegar el archivo nuevo, guardar, ejecutar "instalar" (agrega hojas y columnas nuevas sin tocar los
  *   datos) y Implementar › Administrar implementaciones › lápiz › Versión "Nueva versión" › Implementar.
  */
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const CONFIG = {
   FOLDER_ID: '',           // vacío = se crea sola la carpeta CARPETA_NOMBRE en "Mi unidad" (el id queda en Propiedades)
   CARPETA_NOMBRE: 'Portería Arroyito-Azotey (base de datos)',
@@ -79,7 +79,8 @@ const CAB = {
 };
 const PARAMETROS_INICIALES = [
   ['fase_implementacion', 'si', 'Fase de implementación: una salida sin entrada (o una entrada de quien figuraba adentro) se registra sin alerta ni aviso'],
-  ['modo_restricto', 'no', 'Alta seguridad: a la entrada y a la salida se fotografía la cédula de TODOS los ocupantes (no solo del conductor) y el baúl abierto o la carga'],
+  ['modo_restricto', 'no', 'Alta seguridad · cédulas: a la entrada y a la salida se fotografía la cédula de TODOS los ocupantes (no solo del conductor)'],
+  ['baul_obligatorio', 'si', 'Alta seguridad · baúl: foto del baúl abierto a la entrada y a la salida de autos y camionetas (menos los directores)'],
   ['limite_paso_min', '40', 'Minutos que tiene un vehículo "de paso" para salir antes de la alerta'],
   ['limites_motivo', JSON.stringify({ 'Trabajo': 720, 'Proveedor o servicio': 240, 'Descarga de materia prima': 180, 'Entrega o retiro de carga': 180, 'Visita': 480, 'Paseo o conocer': 240, 'Vecino': 720, 'Otro': 240 }), 'Tiempo límite (minutos) por motivo de la visita; 0 = sin límite. Al superarlo hay alerta y protocolo de salida'],
   ['aviso_ingresos', 'si', 'WhatsApp a los directores de la estancia cada vez que alguien ingresa con destino a ella'],
@@ -274,7 +275,7 @@ function estado_(u, b, forzar) {
   if (!forzar && String(b.rev || '') === rev) { base.igual = true; return base; }
   base.vivo = leer_('vivo').filas.map(vivoPub_);
   base.chapas = u.rol === 'visor' ? [] : leer_('chapas').filas.filter(c => si_(c.activo)).map(c => ({ chapa: c.chapa, tipo: c.tipo, categoria: c.categoria, titular: c.titular, estancia: c.estancia, hasta: String(c.hasta || '').slice(0, 10), nota: c.nota, vehiculo: c.vehiculo || '' }));
-  const p = parametros_(); base.params = { limite_paso_min: limitePaso_(), limites: limites_(p), modo_restricto: si_(p.modo_restricto), fase_implementacion: si_(p.fase_implementacion), todos: esAdmin_(u) ? p : undefined };
+  const p = parametros_(); base.params = { limite_paso_min: limitePaso_(), limites: limites_(p), modo_restricto: si_(p.modo_restricto), baul_obligatorio: p.baul_obligatorio === undefined || p.baul_obligatorio === '' ? true : si_(p.baul_obligatorio), fase_implementacion: si_(p.fase_implementacion), todos: esAdmin_(u) ? p : undefined };
   base.config = { estancias: CONFIG.ESTANCIAS, paso: CONFIG.PASO, portones: CONFIG.PORTONES, categorias: CONFIG.CATEGORIAS, motivos: CONFIG.MOTIVOS, hoy: dia_(Date.now()), ia: !!prop_('ANTHROPIC_API_KEY') };
   // Vehículos conocidos: el teléfono guarda el índice y decide solo, sin esperar al servidor. Va solo lo que cambió desde la última vez.
   if (u.rol === 'portero') { const vd = Number(b.vd) || 0; base.veh = leer_('vehiculos').filas.filter(x => (Number(x.actualizado_ms) || 1) > vd).sort((a, c) => (Number(c.actualizado_ms) || 1) - (Number(a.actualizado_ms) || 1)).slice(0, 3000).map(vehPub_); }
@@ -695,7 +696,7 @@ function chapaBorrar_(u, b) {
 function paramGuardar_(u, b) {
   exigirAdmin_(u); const clave = String(b.clave || ''); const def = PARAMETROS_INICIALES.filter(p => p[0] === clave)[0]; exigir_(def, 'parámetro desconocido');
   let valor = txt_(b.valor, clave === 'limites_motivo' ? 600 : 40);
-  if (/^aviso_/.test(clave) || clave === 'fase_implementacion' || clave === 'modo_restricto') valor = si_(valor) ? 'si' : 'no';
+  if (/^aviso_/.test(clave) || clave === 'fase_implementacion' || clave === 'modo_restricto' || clave === 'baul_obligatorio') valor = si_(valor) ? 'si' : 'no';
   else if (clave === 'limites_motivo') { let o = null; try { o = JSON.parse(valor); } catch (e) {} exigir_(o && typeof o === 'object', 'Los límites no son válidos'); const r = {}; CONFIG.MOTIVOS.forEach(m => { const n = ent_(o[m], 0); exigir_(n >= 0 && n <= 100000, 'El límite de «' + m + '» tiene que ser un número de minutos'); r[m] = n; }); valor = JSON.stringify(r); }
   else { const n = ent_(valor, null); exigir_(n !== null && n >= 0 && n <= 100000, 'El valor tiene que ser un número'); exigir_(clave !== 'limite_paso_min' || n >= 1, 'El límite tiene que ser de al menos 1 minuto'); valor = String(n); }
   return conCandado_(() => {

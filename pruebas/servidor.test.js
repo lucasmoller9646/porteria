@@ -265,6 +265,7 @@ assert(r.veh.length === 1 && r.veh[0].c === 'IND777' && r.veh[0].o === 1 && r.ve
 paso('índice de vehículos conocidos: completo la primera vez, después solo los cambios');
 
 /* modo restricto, límite por motivo y protocolo de salida */
+assert.strictEqual(E.post({ accion: 'sync', token: P2 }).params.baul_obligatorio, true, 'la foto del baúl nace encendida'); assert(E.post({ accion: 'param_guardar', token: ADMIN, clave: 'baul_obligatorio', valor: 'no' }).params.baul_obligatorio === false); assert(E.post({ accion: 'param_guardar', token: ADMIN, clave: 'baul_obligatorio', valor: 'si' }).params.baul_obligatorio === true);
 r = E.post({ accion: 'sync', token: ADMIN }); assert(r.params.modo_restricto === false && r.params.limites.Visita === 480 && r.config.motivos.indexOf('Descarga de materia prima') >= 0);
 assert(!E.post({ accion: 'param_guardar', token: P2, clave: 'modo_restricto', valor: 'si' }).ok); r = E.post({ accion: 'param_guardar', token: ADMIN, clave: 'modo_restricto', valor: 'si' }); assert(r.ok && r.params.modo_restricto === true);
 assert(!E.post({ accion: 'param_guardar', token: ADMIN, clave: 'limites_motivo', valor: 'no es json' }).ok);

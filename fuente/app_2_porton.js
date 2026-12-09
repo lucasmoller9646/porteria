@@ -125,18 +125,18 @@ ACC['sc-tipo'] = el => { const a = vistaActual().args; if (a.sentido === 'entrad
 /* ---------- periódico ---------- */
 /* Los directores pasan con la chapa. Los demás periódicos que van en un vehículo con baúl sacan la foto del baúl abierto en cada paso. */
 const esDirector = l => String((l && l.categoria) || '').toLowerCase() === 'director';
-const periodicoPideBaul = l => !esDirector(l) && (!l.vehiculo || tieneBaul(l.vehiculo));
+const periodicoPideBaul = l => baulOn() && !esDirector(l) && (!l.vehiculo || tieneBaul(l.vehiculo));
 function irPeriodico(c) { const l = chapaLista(c); if (!l || !periodicoPideBaul(l)) return pasoPeriodico(c); if (!exigirPorton()) return; ir('periodico', { chapa: c }); }
 let PE = null;
 const TIPOS_PER = [['auto', 'Auto'], ['camioneta', 'Camioneta'], ['camion', 'Camión'], ['moto', 'Moto'], ['otro', 'Otro']];
 VISTAS.periodico = {
   html: a => {
     const l = chapaLista(a.chapa) || {}; if (!PE || PE.de !== a) PE = { de: a, chapa: a.chapa, sid: nuevoId('p'), fx: {}, vehiculo: l.vehiculo || '', tocado: false };
-    const sale = !!abiertoPorChapa(a.chapa); const pide = !PE.vehiculo || tieneBaul(PE.vehiculo);
+    const sale = !!abiertoPorChapa(a.chapa); const pide = baulOn() && (!PE.vehiculo || tieneBaul(PE.vehiculo));
     return '<div class="stack"><h2>Periódico · ' + (sale ? 'SALE' : 'ENTRA') + ' · ' + h(porton()) + '</h2><div class="center"><span class="placa xl">' + h(fmtChapa(a.chapa)) + '</span></div>' +
       '<div class="card ok"><b>' + h(periodicoTxt(l) || 'Periódico') + '</b>' + (l.hasta ? '<br><span class="hint">Vale hasta el ' + h(l.hasta.split('-').reverse().join('/')) + '</span>' : '') + '</div>' +
       (l.vehiculo ? '' : '<div class="stack tight"><span class="lbl">¿Qué vehículo es? (se pregunta una sola vez)</span><div class="chips">' + TIPOS_PER.map(t => '<button type="button" class="chip' + (PE.vehiculo === t[0] ? ' on' : '') + '" aria-pressed="' + (PE.vehiculo === t[0]) + '" data-a="pe-veh" data-v="' + t[0] + '">' + t[1] + '</button>').join('') + '</div></div>') +
-      (pide ? slotHtml('baul', 'pe') : '<p class="hint">En moto no se pide la foto del baúl.</p>') +
+      (pide ? slotHtml('baul', 'pe') : '<p class="hint">La foto del baúl se pide solo en auto o camioneta.</p>') +
       '<div id="pe-faltan" role="alert"></div><button type="button" class="btn primary big" data-a="pe-registrar">Registrar ' + (sale ? 'la salida' : 'la entrada') + ' y abrir</button></div>';
   },
   sucio: () => !!(PE && PE.tocado), limpiar: () => { PE = null; }
@@ -145,7 +145,7 @@ ACC['pe-veh'] = el => { PE.vehiculo = el.dataset.v; PE.tocado = true; pintar(tru
 ACC['pe-registrar'] = async el => {
   const x = PE; if (!x) return; const fl = []; const l = chapaLista(x.chapa) || {};
   if (!l.vehiculo && !x.vehiculo) fl.push('qué vehículo es');
-  if ((!x.vehiculo || tieneBaul(x.vehiculo)) && !x.fx.baul) fl.push('la foto del baúl abierto');
+  if (baulOn() && (!x.vehiculo || tieneBaul(x.vehiculo)) && !x.fx.baul) fl.push('la foto del baúl abierto');
   if (fl.length) { $('#pe-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + fl.map(h).join('; ') + '.</div>'; return; }
   el.disabled = true; const extra = { vehiculo: l.vehiculo ? '' : x.vehiculo }; const f = x.fx.baul; if (f) { if (f.id) extra.foto_baul = f.id; else extra.fotos = { baul: f.data }; }
   PE = null; await pasoPeriodico(x.chapa, extra, true); if (vistaActual() && vistaActual().nombre === 'periodico') { PE = x; el.disabled = false; }
@@ -274,8 +274,10 @@ const BL = {
     (F.carga === true ? '<label class="f"><span>Qué lleva</span><input type="text" data-i="f" data-k="carga_detalle" maxlength="200" value="' + h(F.carga_detalle) + '"></label>' : '') + (F.carga === true || baulObligatorio(F) ? fotoCargaHtml() : '') + '</div>'
 };
 /* Alta seguridad: el baúl abierto (o la carga) se fotografía siempre a la entrada y a la salida. A pie, en bicicleta, en moto o en una máquina no hay baúl. */
-const tieneBaul = t => ['a_pie', 'bicicleta', 'moto', 'maquinaria'].indexOf(t) < 0;
-const baulObligatorio = f => tieneBaul(f.tipo || 'otro');
+/* Foto del baúl (chave del administrador): solo autos y camionetas, menos los directores. */
+const tieneBaul = t => t === 'auto' || t === 'camioneta';
+const pideBaul = t => baulOn() && tieneBaul(t);
+const baulObligatorio = f => pideBaul(f.tipo);
 const fotoCargaHtml = () => baulObligatorio(F) ? BL.foto('carga', 'Foto del baúl abierto o de la carga', 'Obligatoria. Con el baúl (o la caja) abierto, o la carga tal como entra.') : BL.foto('carga', 'Foto de la carga (opcional)', 'Sirve para comparar a la salida.');
 const FOTO_AYUDA = 'De frente, que se vean la chapa y quienes van adentro. Esta foto acompaña al vehículo en todas las pantallas.';
 function rb(n) { const fa = $('#f-faltan'); if (fa) fa.innerHTML = ''; const el = $('#blk-' + n); if (!el) return; const html = n.indexOf('foto-') === 0 ? (n === 'foto-vehiculo' ? BL.foto('vehiculo', 'Foto de frente, con las personas', FOTO_AYUDA) : n === 'foto-ci' ? BL.foto('ci', 'Cédula del conductor', 'Foto del frente de la cédula: los datos se leen solos.') : fotoCargaHtml()) : BL[n](); el.outerHTML = html; }
@@ -454,7 +456,7 @@ VISTAS.salida = {
       (av.length ? '<div class="card bad stack tight">' + av.map(x => '<div class="aviso">' + x + '</div>').join('') + '</div>' : '') + fichaMov(m, true) +
       (esPortero() ? '<h2 style="margin-top:6px">Registrar la salida · ' + h(porton()) + '</h2>' +
         (restr && !exc ? '<div class="card warn"><div class="aviso"><b>Alta seguridad:</b> foto de la cédula de cada persona que sale.</div></div>' : '') + bloqueSalida() +
-        (exc ? slotHtml('frente') + slotHtml('baul') : (tieneBaul(m.tipo) ? slotHtml('baul') : '<label class="check"><input type="checkbox" data-a="s-check" data-k="baul"' + (S.baul ? ' checked' : '') + '> Revisé el baúl o la carga</label>') + (restr ? '' : '<label class="check"><input type="checkbox" data-a="s-check" data-k="doc"' + (S.doc ? ' checked' : '') + '> Verifiqué los documentos</label>')) +
+        (exc ? slotHtml('frente') + slotHtml('baul') : (pideBaul(m.tipo) ? slotHtml('baul') : '<label class="check"><input type="checkbox" data-a="s-check" data-k="baul"' + (S.baul ? ' checked' : '') + '> Revisé el baúl o la carga</label>') + (restr ? '' : '<label class="check"><input type="checkbox" data-a="s-check" data-k="doc"' + (S.doc ? ' checked' : '') + '> Verifiqué los documentos</label>')) +
         '<label class="f"><span>Observación' + (exc ? ': qué explicó sobre la demora' : ' (opcional)') + '</span><textarea data-i="s-obs" maxlength="300">' + h(S.obs) + '</textarea></label>' +
         '<div id="s-faltan" role="alert"></div><button type="button" class="btn primary big" data-a="s-registrar">Registrar la salida</button>' +
         (m.chapa ? '<button type="button" class="btn stackb" data-a="s-es-entrada">En realidad está ENTRANDO<span class="sub">faltó registrar su salida anterior</span></button>' : '') : '') + '</div>';
@@ -476,7 +478,7 @@ ACC['s-registrar'] = async el => {
   if (todos && x.personas > 0 && docsLeyendo('s', x.personas)) { toast('Espere un momento: se está leyendo la cédula'); return; }
   if (todos && x.personas > 0 && docsFaltan('s', x.personas)) faltan.push('la foto de la cédula de cada persona que sale (o marcar que no presentó documento)');
   if (exc && !x.fx.frente) faltan.push('la foto del frente del vehículo');
-  if ((exc || tieneBaul(m.tipo)) && !x.fx.baul) faltan.push('la foto del baúl abierto o de la carga');
+  if ((exc || pideBaul(m.tipo)) && !x.fx.baul) faltan.push('la foto del baúl abierto o de la carga');
   if (faltan.length) { $('#s-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(h).join('; ') + '.</div>'; if (x.personas === null) $('#blk-sal').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   if (!exigirPorton()) return; el.disabled = true; if (!(await conIdentidad('Confirmar el registro'))) { el.disabled = false; return; }
   const sid = nuevoId('s'); const ms = ahora() - m.entrada_ms; const dif = m.periodico !== 'si' && m.personas && String(x.personas) !== String(m.personas);
@@ -502,9 +504,9 @@ VISTAS.salidasin = {
       (fase ? '<div class="card warn"><div class="aviso"><b>No figura adentro.</b> Estamos en fase de implementación: la salida se registra igual y no genera alerta. Anote quién es, para que el app lo reconozca la próxima vez.</div></div>'
             : '<div class="card bad"><div class="aviso"><b>No figura adentro: alguien entró sin registro.</b> Antes de abrir el portón, pida los documentos de todos, revise el baúl o la carga y pregunte por dónde y cuándo entró. Queda una alerta y se avisa a los directores.</div></div>') +
       (SS.conChapa ? '<div class="stack tight"><span class="lbl">¿Qué vehículo es?</span><div class="chips">' + TIPOS_PER.map(t => '<button type="button" class="chip' + (SS.tipo === t[0] ? ' on' : '') + '" aria-pressed="' + (SS.tipo === t[0]) + '" data-a="ss-tipo" data-v="' + t[0] + '">' + t[1] + '</button>').join('') + '</div></div>' : '') +
-      bloqueSSFoto() + bloqueSS() + (tieneBaul(SS.tipo || 'otro') ? slotHtml('baul', 'ss') : '') +
+      bloqueSSFoto() + bloqueSS() + (pideBaul(SS.tipo) ? slotHtml('baul', 'ss') : '') +
       '<div class="row"><label class="f"><span>Nº de cédula</span><input type="text" inputmode="numeric" data-i="ss" data-k="ci" maxlength="20" autocomplete="off" value="' + h(SS.ci) + '"></label><label class="f" style="flex:2 1 200px"><span>Nombre del conductor</span><input type="text" data-i="ss" data-k="nombre" maxlength="120" autocomplete="off" autocapitalize="words" value="' + h(SS.nombre) + '"></label></div>' +
-      '<label class="check"><input type="checkbox" data-a="ss-check" data-k="doc"' + (SS.doc ? ' checked' : '') + '> Verifiqué los documentos</label>' + (tieneBaul(SS.tipo || 'otro') ? '' : '<label class="check"><input type="checkbox" data-a="ss-check" data-k="baul"' + (SS.baul ? ' checked' : '') + '> Revisé el baúl o la carga</label>') +
+      '<label class="check"><input type="checkbox" data-a="ss-check" data-k="doc"' + (SS.doc ? ' checked' : '') + '> Verifiqué los documentos</label>' + (pideBaul(SS.tipo) ? '' : '<label class="check"><input type="checkbox" data-a="ss-check" data-k="baul"' + (SS.baul ? ' checked' : '') + '> Revisé el baúl o la carga</label>') +
       '<label class="f"><span>' + (fase ? 'Observación (opcional)' : 'Qué explicó: por dónde y cuándo entró') + '</span><textarea data-i="ss" data-k="obs" maxlength="300">' + h(SS.obs) + '</textarea></label><div id="ss-faltan" role="alert"></div><button type="button" class="btn primary big" data-a="ss-registrar">Registrar la salida</button></div>';
   },
   limpiar: () => { SS = null; }
@@ -529,7 +531,7 @@ ACC['ss-registrar'] = async el => {
   const restr = restricto(); if (restr && x.personas > 0 && docsLeyendo('ss', x.personas)) { toast('Espere un momento: se está leyendo la cédula'); return; }
   if (restr && x.personas > 0 && docsFaltan('ss', x.personas)) faltan.push('la foto de la cédula de cada persona que sale (o marcar que no presentó documento)');
   if (x.conChapa && !x.tipo) faltan.push('qué vehículo es');
-  if (tieneBaul(x.tipo || 'otro') && !x.fx.baul) faltan.push('la foto del baúl abierto o de la carga');
+  if (pideBaul(x.tipo) && !x.fx.baul) faltan.push('la foto del baúl abierto o de la carga');
   if (faltan.length) { $('#ss-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(h).join('; ') + '.</div>'; return; }
   const ab = abiertoPorChapa(x.chapa); if (ab) { toast('Esa chapa sí figura adentro: abriendo su salida'); SS = null; return reemplazar('salida', { id: ab.id }); }
   if (!exigirPorton()) return; el.disabled = true; if (!(await conIdentidad('Confirmar el registro'))) { el.disabled = false; return; }
