@@ -270,7 +270,7 @@ dl.datos .marca-e{--m:26px;margin-right:6px}
 <script>
 (function(){
 'use strict';
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.5.0';
 const ZONA = 'America/Asuncion';
 const TIPOS = [['camioneta', 'Camioneta', '🛻'], ['auto', 'Auto', '🚗'], ['camion', 'Camión', '🚚'], ['moto', 'Moto', '🏍️'], ['bicicleta', 'Bicicleta', '🚲'], ['a_pie', 'A pie', '🚶'], ['maquinaria', 'Maquinaria agrícola', '🚜'], ['otro', 'Otro', '❔']];
 const TIPO = {}; TIPOS.forEach(t => TIPO[t[0]] = { txt: t[1], ico: t[2] });
@@ -712,7 +712,7 @@ function resolver(c) {
 }
 function irEntrada(c, opc) {
   opc = opc || {}; const k = conocido(c); const a = { chapa: c, ant: k.ant, hist: k.hist };
-  // Conocido y con el conductor identificado: una foto de hoy y confirmar. En modo restricto siempre va la entrada completa.
+  // Conocido y con el conductor identificado: una foto de hoy y confirmar. En alta seguridad siempre va la entrada completa.
   const vista = k.ant && k.ant.conductor_nombre && k.ant.conductor_ci && !restricto() ? 'reingreso' : 'entrada';
   (opc.reemplazar ? reemplazar : ir)(vista, a);
 }
@@ -851,14 +851,18 @@ const BL = {
     (F.conocido ? '<p class="hint">Conductor ya registrado en la última visita: compruebe que sea la misma persona. Si es otra, cambie los datos y saque la foto de su cédula.</p>' : '') +
     '<div class="row"><label class="f"><span>Nº de cédula</span><input type="text" id="f-ci" inputmode="numeric" data-i="f" data-k="conductor_ci" maxlength="20" autocomplete="off" value="' + h(F.conductor_ci) + '"></label><label class="f" style="flex:2 1 200px"><span>Nombre y apellido</span><input type="text" id="f-nombre" data-i="f" data-k="conductor_nombre" maxlength="120" autocomplete="off" autocapitalize="words" value="' + h(F.conductor_nombre) + '"></label></div>' +
     '<label class="check"><input type="checkbox" data-a="f-sindoc"' + (F.sin_documento ? ' checked' : '') + '> No presentó documento</label></div>',
-  acomp: () => '<div id="blk-acomp">' + (restricto() && F.otras > 0 ? docsHtml('f', F.otras, 'Modo restricto: cédula de cada acompañante', i => 'Acompañante ' + (i + 1)) : '') + '</div>',
+  acomp: () => '<div id="blk-acomp">' + (restricto() && F.otras > 0 ? docsHtml('f', F.otras, 'Alta seguridad: cédula de cada acompañante', i => 'Acompañante ' + (i + 1)) : '') + '</div>',
   personas: () => '<div id="blk-personas" class="stack tight"><span class="lbl">Otras personas, además del conductor</span><div class="stepper"><button type="button" data-a="f-menos" aria-label="Una persona menos">−</button><span class="n" aria-live="polite">' + F.otras + '</span><button type="button" data-a="f-mas" aria-label="Una persona más">+</button><span class="muted">Total: <b>' + (F.otras + 1) + '</b> ' + (F.otras ? 'personas' : 'persona') + '</span></div>' +
     (F.iaPers !== null && F.iaPers !== undefined && F.iaPers !== F.otras + 1 ? '<p class="hint">En la foto se ' + (F.iaPers === 1 ? 've 1 persona' : 'ven ' + F.iaPers + ' personas') + ': cuente bien.</p>' : '') + '</div>',
   carga: () => '<div id="blk-carga" class="stack tight"><span class="lbl">¿Lleva carga?</span><div class="chips"><button type="button" class="chip' + (F.carga === false ? ' on' : '') + '" aria-pressed="' + (F.carga === false) + '" data-a="f-carga" data-v="no">Sin carga</button><button type="button" class="chip' + (F.carga === true ? ' on' : '') + '" aria-pressed="' + (F.carga === true) + '" data-a="f-carga" data-v="si">📦 Con carga</button></div>' +
-    (F.carga === true ? '<label class="f"><span>Qué lleva</span><input type="text" data-i="f" data-k="carga_detalle" maxlength="200" value="' + h(F.carga_detalle) + '"></label>' + BL.foto('carga', 'Foto de la carga (opcional)', 'Sirve para comparar a la salida.') : '') + '</div>'
+    (F.carga === true ? '<label class="f"><span>Qué lleva</span><input type="text" data-i="f" data-k="carga_detalle" maxlength="200" value="' + h(F.carga_detalle) + '"></label>' : '') + (F.carga === true || baulObligatorio(F) ? fotoCargaHtml() : '') + '</div>'
 };
+/* Alta seguridad: el baúl abierto (o la carga) se fotografía siempre a la entrada y a la salida. A pie, en bicicleta, en moto o en una máquina no hay baúl. */
+const tieneBaul = t => ['a_pie', 'bicicleta', 'moto', 'maquinaria'].indexOf(t) < 0;
+const baulObligatorio = f => restricto() && tieneBaul(f.tipo || 'otro');
+const fotoCargaHtml = () => baulObligatorio(F) ? BL.foto('carga', 'Foto del baúl abierto o de la carga', 'Alta seguridad: obligatoria. Con el baúl (o la caja) abierto, o la carga tal como entra.') : BL.foto('carga', 'Foto de la carga (opcional)', 'Sirve para comparar a la salida.');
 const FOTO_AYUDA = 'De frente, que se vean la chapa y quienes van adentro. Esta foto acompaña al vehículo en todas las pantallas.';
-function rb(n) { const fa = $('#f-faltan'); if (fa) fa.innerHTML = ''; const el = $('#blk-' + n); if (!el) return; const html = n.indexOf('foto-') === 0 ? (n === 'foto-vehiculo' ? BL.foto('vehiculo', 'Foto de frente, con las personas', FOTO_AYUDA) : n === 'foto-ci' ? BL.foto('ci', 'Cédula del conductor', 'Foto del frente de la cédula: los datos se leen solos.') : BL.foto('carga', 'Foto de la carga (opcional)', 'Sirve para comparar a la salida.')) : BL[n](); el.outerHTML = html; }
+function rb(n) { const fa = $('#f-faltan'); if (fa) fa.innerHTML = ''; const el = $('#blk-' + n); if (!el) return; const html = n.indexOf('foto-') === 0 ? (n === 'foto-vehiculo' ? BL.foto('vehiculo', 'Foto de frente, con las personas', FOTO_AYUDA) : n === 'foto-ci' ? BL.foto('ci', 'Cédula del conductor', 'Foto del frente de la cédula: los datos se leen solos.') : fotoCargaHtml()) : BL[n](); el.outerHTML = html; }
 VISTAS.entrada = {
   html: a => {
     if (!F || a.nueva !== F.id) { F = nuevaF(a); a.nueva = F.id; }
@@ -900,7 +904,7 @@ function buscarHist() { if (!F) return; const c = F.sinChapa ? '' : F.chapa; F.l
 INP['f-chapa'] = el => { F.chapa = normChapa(el.value); F.tocado = true; F.hist = null; F.conocido = false; clearTimeout(histT); histT = setTimeout(buscarHist, 300); };
 INP.f = el => { F[el.dataset.k] = el.value; F.tocado = true; const fa = $('#f-faltan'); if (fa && fa.firstChild) fa.innerHTML = ''; };
 ACC['f-usar-ia'] = () => { F.chapa = F.chapa_ia; rb('chapa'); buscarHist(); };
-ACC['f-tipo'] = el => { F.tipo = el.dataset.v; F.tocado = true; rb('tipo'); if ((F.tipo === 'bicicleta' || F.tipo === 'a_pie') && !F.chapa && !F.sinChapa) F.sinChapa = true; rb('chapa'); rb('desc'); };
+ACC['f-tipo'] = el => { F.tipo = el.dataset.v; F.tocado = true; rb('tipo'); rb('carga'); if ((F.tipo === 'bicicleta' || F.tipo === 'a_pie') && !F.chapa && !F.sinChapa) F.sinChapa = true; rb('chapa'); rb('desc'); };
 ACC['f-destino'] = el => { F.destino = el.dataset.v; F.tocado = true; rb('destino'); rb('motivo'); };
 ACC['f-motivo'] = el => { F.motivo = el.dataset.v; F.tocado = true; rb('motivo'); };
 ACC['f-sindoc'] = el => { F.sin_documento = el.checked; F.tocado = true; rb('ci'); };
@@ -938,11 +942,12 @@ ACC['f-registrar'] = async el => {
   if (!f.sin_documento) { if (!f.fotos.ci && !(f.conocido && ciSinCambio(f) && !restr)) faltan.push(['ci', 'la foto de la cédula (o marcar que no presentó documento)']); if (!String(f.conductor_ci).trim()) faltan.push(['ci', 'el número de cédula']); if (!String(f.conductor_nombre).trim()) faltan.push(['ci', 'el nombre del conductor']); }
   if (restr && f.otras > 0 && docsFaltan('f', f.otras)) faltan.push(['acomp', 'la cédula de cada acompañante (o marcar que no presentó documento)']);
   if (f.carga === null) faltan.push(['carga', 'si lleva carga o no']);
+  if (baulObligatorio(f) && !f.fotos.carga) faltan.push(['carga', 'la foto del baúl abierto o de la carga']);
   if (faltan.length) { $('#f-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(x => h(x[1])).join('; ') + '.</div>'; let b = $('#blk-' + faltan[0][0]); if (!b && vistaActual().nombre === 'reingreso') { reemplazar('entrada', { nueva: f.id }); $('#f-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(x => h(x[1])).join('; ') + '.</div>'; b = $('#blk-' + faltan[0][0]); } if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   if (!exigirPorton()) return; el.disabled = true; if (!(await conIdentidad('Confirmar el registro'))) { el.disabled = false; return; }
   const chapa = f.sinChapa ? '' : f.chapa; const hora = Date.now();
   const mov = { id: f.id, tipo: f.tipo, chapa: chapa, destino: f.destino, motivo: paso ? 'De paso' : f.motivo, motivo_detalle: f.motivo_detalle.trim(), conductor_nombre: f.conductor_nombre.trim(), conductor_ci: String(f.conductor_ci).trim(), sin_documento: f.sin_documento, otras_personas: f.otras, carga: f.carga === true, carga_detalle: f.carga === true ? f.carga_detalle.trim() : '', porton: porton(), hora_tel_ms: hora, mini: f.mini || '', descripcion: String(f.descripcion || '').trim(), chapa_ia: f.chapa_ia, ci_ia: f.ci_ia, foto_vehiculo: '', foto_ci: '', foto_carga: '', reingreso: !!f.ant };
-  const fotos = {}; ['vehiculo', 'ci', 'carga'].forEach(k => { const x = f.fotos[k]; if (!x || (k === 'carga' && f.carga !== true) || (k === 'ci' && f.sin_documento)) return; if (x.id) mov['foto_' + k] = x.id; else fotos[k] = x.data; });
+  const fotos = {}; ['vehiculo', 'ci', 'carga'].forEach(k => { const x = f.fotos[k]; if (!x || (k === 'carga' && f.carga !== true && !baulObligatorio(f)) || (k === 'ci' && f.sin_documento)) return; if (x.id) mov['foto_' + k] = x.id; else fotos[k] = x.data; });
   mov.acompanantes = restr ? docsPayload('f', f.otras, fotos, 'doc') : [];
   const yaAdentro = chapa ? abiertoPorChapa(chapa) : null;
   // Mismo conductor que la última vez y sin foto nueva de la cédula: vale la que ya está registrada.
@@ -989,7 +994,7 @@ function fichaMov(m, conFotos) {
   if (m.estado === 'anulado') filas.push(['Anulado', h(m.anulado_por || '') + (m.anulado_motivo ? ': ' + h(m.anulado_motivo) : '')]);
   let fotos = '';
   if (conFotos) { const mf = Object.assign({}, m); ac.forEach((d, i) => { if (d.foto) mf['_a' + i] = d.foto; }); ds.forEach((d, i) => { if (d.foto) mf['_s' + i] = d.foto; });
-    const fs = [['foto_vehiculo', 'Vehículo'], ['foto_ci', 'Cédula del conductor'], ['foto_carga', 'Carga'], ['foto_salida', 'Frente a la salida'], ['foto_baul', 'Baúl o carga a la salida']].concat(ac.map((d, i) => ['_a' + i, 'Cédula de acompañante ' + (i + 1)]), ds.map((d, i) => ['_s' + i, 'Cédula a la salida ' + (i + 1)])).filter(x => mf[x[0]]);
+    const fs = [['foto_vehiculo', 'Vehículo'], ['foto_ci', 'Cédula del conductor'], ['foto_carga', 'Baúl o carga a la entrada'], ['foto_salida', 'Frente a la salida'], ['foto_baul', 'Baúl o carga a la salida']].concat(ac.map((d, i) => ['_a' + i, 'Cédula de acompañante ' + (i + 1)]), ds.map((d, i) => ['_s' + i, 'Cédula a la salida ' + (i + 1)])).filter(x => mf[x[0]]);
     const img = (x, i) => '<div><img class="fotogrande' + (i === 0 && m.mini ? '' : ' hidden') + '" alt="Foto: ' + x[1] + '" data-foto="' + h(mf[x[0]]) + '" data-a="ver-foto"' + (i === 0 && m.mini ? ' src="' + h(m.mini) + '"' : '') + '>' + (i === 0 && m.mini ? '' : '<div class="fotoph">Cargando: ' + x[1].toLowerCase() + '…</div>') + '<p class="small muted center">' + x[1] + ' · tocar para ampliar</p></div>';
     if (fs.length) fotos = '<div class="fotoprin">' + img(fs[0], 0) + '</div>' + (fs.length > 1 ? '<div class="fotos2">' + fs.slice(1).map((x, i) => img(x, i + 1)).join('') + '</div>' : '');
     else if (m.mini) fotos = '<img class="fotogrande" alt="Foto del vehículo" src="' + h(m.mini) + '">' + (m._pend ? '<p class="small muted center">La foto completa se envía al volver la señal.</p>' : ''); }
@@ -1002,12 +1007,12 @@ function relojMov(m) {
   return '<div class="reloj' + (lim && ms > lim ? ' tarde' : '') + '"><div class="t" data-t0="' + m.entrada_ms + '" data-largo="1"' + (lim ? ' data-lim="' + lim + '"' : '') + '>' + fmtDur(ms, true) + '</div><div class="u">adentro · entró ' + fmtFechaHora(m.entrada_ms) + ' por ' + h(m.entrada_porton || '—') + (lim ? ' · <span data-hasta="' + (m.entrada_ms + lim) + '">' + hastaTxt(m.entrada_ms + lim) + '</span>' : '') + '</div></div>';
 }
 const SLOTS = { frente: ['Foto del frente del vehículo', 'De frente, con la chapa y las personas que salen.', 'auto', 'salida'], baul: ['Foto del baúl o de la carga', 'Con el baúl abierto, o la carga tal como sale.', 'libre', 'baul'] };
-function slotHtml(k) { const f = S.fx[k], t = SLOTS[k]; return '<div id="slot-' + k + '" class="stack tight"><span class="lbl">' + t[0] + '</span><div class="foto"><div class="img" role="button" tabindex="0" aria-label="' + (f ? 'Ver la foto' : 'Sacar la foto') + '" data-a="' + (f ? 'ver-foto' : 's-foto') + '" data-k="' + k + '"' + (f ? ' data-src="' + h(f.data) + '" style="background-image:url(' + h(f.data) + ')"' : '') + '>' + (f ? '' : '📷') + '</div><div class="info stack tight"><button type="button" class="btn ' + (f ? '' : 'primary') + '" data-a="s-foto" data-k="' + k + '">📷 ' + (f ? 'Repetir la foto' : 'Sacar la foto') + '</button><span class="hint">' + (f ? 'Foto guardada.' : t[1]) + '</span></div></div></div>'; }
+function slotHtml(k, g) { g = g || 's'; const o = GR[g](); const f = o.fx[k], t = SLOTS[k]; return '<div id="slot-' + g + '-' + k + '" class="stack tight"><span class="lbl">' + t[0] + '</span><div class="foto"><div class="img" role="button" tabindex="0" aria-label="' + (f ? 'Ver la foto' : 'Sacar la foto') + '" data-a="' + (f ? 'ver-foto' : 's-foto') + '" data-k="' + k + '" data-g="' + g + '"' + (f ? ' data-src="' + h(f.data) + '" style="background-image:url(' + h(f.data) + ')"' : '') + '>' + (f ? '' : '📷') + '</div><div class="info stack tight"><button type="button" class="btn ' + (f ? '' : 'primary') + '" data-a="s-foto" data-k="' + k + '" data-g="' + g + '">📷 ' + (f ? 'Repetir la foto' : 'Sacar la foto') + '</button><span class="hint">' + (f ? 'Foto guardada.' : t[1]) + '</span></div></div></div>'; }
 ACC['s-foto'] = async el => {
-  const k = el.dataset.k, x = S; const d = await sacarFoto(SLOTS[k][2]); if (!d || S !== x) return;
-  const foto = { data: d, id: '' }; x.fx[k] = foto; x.tocado = true; const e = $('#slot-' + k); if (e) e.outerHTML = slotHtml(k); const fa = $('#s-faltan'); if (fa) fa.innerHTML = '';
+  const k = el.dataset.k, g = el.dataset.g || 's', x = GR[g](); if (!x) return; const d = await sacarFoto(SLOTS[k][2]); if (!d || GR[g]() !== x) return;
+  const foto = { data: d, id: '' }; x.fx[k] = foto; x.tocado = true; const e = $('#slot-' + g + '-' + k); if (e) e.outerHTML = slotHtml(k, g); const fa = $(g === 's' ? '#s-faltan' : '#ss-faltan'); if (fa) fa.innerHTML = '';
   if (!navigator.onLine) return;
-  try { const r = await api({ accion: 'ia_foto', clase: SLOTS[k][3], mov_id: x.id, imagen: d }, { timeout: 45000 }); if (r && r.ok && x.fx[k] === foto) { foto.id = r.foto; fotoGuardar(r.foto, d); } } catch (e2) {}
+  try { const r = await api({ accion: 'ia_foto', clase: SLOTS[k][3], mov_id: x.sid || x.id, imagen: d }, { timeout: 45000 }); if (r && r.ok && x.fx[k] === foto) { foto.id = r.foto; fotoGuardar(r.foto, d); } } catch (e2) {}
 };
 /* Cédulas con las que entró (conductor y, si se registraron, acompañantes): sirve para comparar con las que salen. */
 function cisEntrada(m) { let ac = []; try { ac = JSON.parse(m.acompanantes || '[]') || []; } catch (e) {} const cis = ac.map(d => d.ci).concat([m.conductor_ci]).filter(Boolean); return { cis: cis, completa: ac.length > 0 && ac.length + 1 >= Number(m.personas || 0) }; }
@@ -1029,8 +1034,8 @@ VISTAS.salida = {
     return '<div class="stack">' + cabeceraMov(m) + relojMov(m) +
       (av.length ? '<div class="card bad stack tight">' + av.map(x => '<div class="aviso">' + x + '</div>').join('') + '</div>' : '') + fichaMov(m, true) +
       (esPortero() ? '<h2 style="margin-top:6px">Registrar la salida · ' + h(porton()) + '</h2>' +
-        (restr && !exc ? '<div class="card warn"><div class="aviso"><b>Modo restricto:</b> foto de la cédula de cada persona que sale.</div></div>' : '') + bloqueSalida() +
-        (exc ? slotHtml('frente') + slotHtml('baul') : '<label class="check"><input type="checkbox" data-a="s-check" data-k="doc"' + (S.doc ? ' checked' : '') + '> Verifiqué los documentos</label><label class="check"><input type="checkbox" data-a="s-check" data-k="baul"' + (S.baul ? ' checked' : '') + '> Revisé el baúl o la carga</label>') +
+        (restr && !exc ? '<div class="card warn"><div class="aviso"><b>Alta seguridad:</b> foto de la cédula de cada persona que sale' + (tieneBaul(m.tipo) ? ' y foto del baúl abierto o de la carga' : '') + '.</div></div>' : '') + bloqueSalida() +
+        (exc ? slotHtml('frente') + slotHtml('baul') : (restr && tieneBaul(m.tipo) ? slotHtml('baul') : '<label class="check"><input type="checkbox" data-a="s-check" data-k="baul"' + (S.baul ? ' checked' : '') + '> Revisé el baúl o la carga</label>') + (restr ? '' : '<label class="check"><input type="checkbox" data-a="s-check" data-k="doc"' + (S.doc ? ' checked' : '') + '> Verifiqué los documentos</label>')) +
         '<label class="f"><span>Observación' + (exc ? ': qué explicó sobre la demora' : ' (opcional)') + '</span><textarea data-i="s-obs" maxlength="300">' + h(S.obs) + '</textarea></label>' +
         '<div id="s-faltan" role="alert"></div><button type="button" class="btn primary big" data-a="s-registrar">Registrar la salida</button>' +
         (m.chapa ? '<button type="button" class="btn stackb" data-a="s-es-entrada">En realidad está ENTRANDO<span class="sub">faltó registrar su salida anterior</span></button>' : '') : '') + '</div>';
@@ -1052,13 +1057,13 @@ ACC['s-registrar'] = async el => {
   if (todos && x.personas > 0 && docsLeyendo('s', x.personas)) { toast('Espere un momento: se está leyendo la cédula'); return; }
   if (todos && x.personas > 0 && docsFaltan('s', x.personas)) faltan.push('la foto de la cédula de cada persona que sale (o marcar que no presentó documento)');
   if (exc && !x.fx.frente) faltan.push('la foto del frente del vehículo');
-  if (exc && !x.fx.baul) faltan.push('la foto del baúl o de la carga');
+  if ((exc || (restricto() && tieneBaul(m.tipo))) && !x.fx.baul) faltan.push('la foto del baúl abierto o de la carga');
   if (faltan.length) { $('#s-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(h).join('; ') + '.</div>'; if (x.personas === null) $('#blk-sal').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   if (!exigirPorton()) return; el.disabled = true; if (!(await conIdentidad('Confirmar el registro'))) { el.disabled = false; return; }
   const sid = nuevoId('s'); const ms = ahora() - m.entrada_ms; const dif = m.periodico !== 'si' && m.personas && String(x.personas) !== String(m.personas);
-  const fotos = {}; const cuerpo = { sal_id: sid, id: m.id, chapa: m.chapa, personas_salida: x.personas, salida_obs: x.obs.trim(), revisado: [x.doc || todos ? 'documentos' : '', x.baul || exc ? 'baul' : ''].filter(Boolean), porton: porton(), hora_tel_ms: Date.now(), foto_salida: '', foto_baul: '' };
+  const fotos = {}; const cuerpo = { sal_id: sid, id: m.id, chapa: m.chapa, personas_salida: x.personas, salida_obs: x.obs.trim(), revisado: [x.doc || todos ? 'documentos' : '', x.baul || x.fx.baul ? 'baul' : ''].filter(Boolean), porton: porton(), hora_tel_ms: Date.now(), foto_salida: '', foto_baul: '' };
   if (todos) cuerpo.docs_salida = docsPayload('s', x.personas, fotos, 'sdoc');
-  if (exc) [['frente', 'salida'], ['baul', 'baul']].forEach(p => { const f = x.fx[p[0]]; if (f.id) cuerpo['foto_' + p[1]] = f.id; else fotos[p[1]] = f.data; });
+  [['frente', 'salida'], ['baul', 'baul']].forEach(p => { const f = x.fx[p[0]]; if (!f) return; if (f.id) cuerpo['foto_' + p[1]] = f.id; else fotos[p[1]] = f.data; });
   if (Object.keys(fotos).length) cuerpo.fotos = fotos;
   await encolar('salida', cuerpo, sid);
   const lineas = ['Estuvo <b>' + fmtMin(ms / 60000) + '</b> adentro', x.personas + (x.personas === 1 ? ' persona sale' : ' personas salen')]; const avisos = [];
@@ -1067,19 +1072,19 @@ ACC['s-registrar'] = async el => {
   if (!navigator.onLine) lineas.push('<span class="tag warn">Sin señal: se envía al volver la conexión</span>');
   S = null; reemplazar('ok', { tipo: 'salida', chapa: m.chapa, lineas: lineas, avisos: avisos, cuidado: avisos.length > 0 });
 };
-const bloqueSS = () => '<div id="blk-ss" class="stack tight"><span class="lbl">¿Cuántas personas salen?</span><div class="stepper"><button type="button" data-a="ss-menos" aria-label="Una persona menos">−</button><span class="n" aria-live="polite">' + (SS.personas === null ? '?' : SS.personas) + '</span><button type="button" data-a="ss-mas" aria-label="Una persona más">+</button></div>' + (restricto() && SS.personas > 0 ? docsHtml('ss', SS.personas, 'Modo restricto: cédula de cada persona que sale', i => 'Persona ' + (i + 1)) : '') + '</div>';
+const bloqueSS = () => '<div id="blk-ss" class="stack tight"><span class="lbl">¿Cuántas personas salen?</span><div class="stepper"><button type="button" data-a="ss-menos" aria-label="Una persona menos">−</button><span class="n" aria-live="polite">' + (SS.personas === null ? '?' : SS.personas) + '</span><button type="button" data-a="ss-mas" aria-label="Una persona más">+</button></div>' + (restricto() && SS.personas > 0 ? docsHtml('ss', SS.personas, 'Alta seguridad: cédula de cada persona que sale', i => 'Persona ' + (i + 1)) : '') + '</div>';
 const bloqueSSFoto = () => { const f = SS.foto; return '<div id="blk-ss-foto" class="stack tight"><span class="lbl">Foto de frente, con las personas' + (enFase() ? ' (opcional)' : '') + '</span><div class="foto"><div class="img" role="button" tabindex="0" aria-label="' + (f ? 'Ver la foto' : 'Sacar la foto') + '" data-a="' + (f ? 'ver-foto' : 'ss-foto') + '"' + (f ? ' data-src="' + h(f.data) + '" style="background-image:url(' + h(f.data) + ')"' : '') + '>' + (f ? '' : '📷') + '</div><div class="info stack tight"><button type="button" class="btn ' + (f ? '' : 'primary') + '" data-a="ss-foto">📷 ' + (f ? 'Repetir la foto' : 'Sacar la foto') + '</button><span class="hint">' + (f ? 'Foto guardada.' : 'Es el único registro de quién salió: que se vean la chapa y las personas.') + '</span></div></div></div>'; };
 VISTAS.salidasin = {
   html: a => {
-    if (!SS || SS.de !== a) SS = { de: a, sid: nuevoId('s'), chapa: a.chapa || '', conChapa: !!a.chapa, tipo: a.tipo || '', personas: null, obs: '', nombre: '', ci: '', doc: false, baul: false, foto: null, mini: '', docs: [] };
+    if (!SS || SS.de !== a) SS = { de: a, sid: nuevoId('s'), chapa: a.chapa || '', conChapa: !!a.chapa, tipo: a.tipo || '', personas: null, obs: '', nombre: '', ci: '', doc: false, baul: false, foto: null, mini: '', docs: [], fx: {} };
     const fase = enFase();
     return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Salida sin entrada registrada · ' + h(porton()) + '</h2>' +
       (SS.conChapa ? '<div class="center"><span class="placa xl">' + h(fmtChapa(SS.chapa)) + '</span></div>' : '<div class="center"><span class="placa sin" style="font-size:17px;padding:6px 14px">' + h((TIPO[SS.tipo] || TIPO.otro).txt) + ' sin chapa</span></div>') +
       (fase ? '<div class="card warn"><div class="aviso"><b>No figura adentro.</b> Estamos en fase de implementación: la salida se registra igual y no genera alerta. Anote quién es, para que el app lo reconozca la próxima vez.</div></div>'
             : '<div class="card bad"><div class="aviso"><b>No figura adentro: alguien entró sin registro.</b> Antes de abrir el portón, pida los documentos de todos, revise el baúl o la carga y pregunte por dónde y cuándo entró. Queda una alerta y se avisa a los directores.</div></div>') +
-      bloqueSSFoto() + bloqueSS() +
+      bloqueSSFoto() + bloqueSS() + (restricto() && tieneBaul(SS.tipo || 'otro') ? slotHtml('baul', 'ss') : '') +
       '<div class="row"><label class="f"><span>Nº de cédula</span><input type="text" inputmode="numeric" data-i="ss" data-k="ci" maxlength="20" autocomplete="off" value="' + h(SS.ci) + '"></label><label class="f" style="flex:2 1 200px"><span>Nombre del conductor</span><input type="text" data-i="ss" data-k="nombre" maxlength="120" autocomplete="off" autocapitalize="words" value="' + h(SS.nombre) + '"></label></div>' +
-      '<label class="check"><input type="checkbox" data-a="ss-check" data-k="doc"' + (SS.doc ? ' checked' : '') + '> Verifiqué los documentos</label><label class="check"><input type="checkbox" data-a="ss-check" data-k="baul"' + (SS.baul ? ' checked' : '') + '> Revisé el baúl o la carga</label>' +
+      '<label class="check"><input type="checkbox" data-a="ss-check" data-k="doc"' + (SS.doc ? ' checked' : '') + '> Verifiqué los documentos</label>' + (restricto() && tieneBaul(SS.tipo || 'otro') ? '' : '<label class="check"><input type="checkbox" data-a="ss-check" data-k="baul"' + (SS.baul ? ' checked' : '') + '> Revisé el baúl o la carga</label>') +
       '<label class="f"><span>' + (fase ? 'Observación (opcional)' : 'Qué explicó: por dónde y cuándo entró') + '</span><textarea data-i="ss" data-k="obs" maxlength="300">' + h(SS.obs) + '</textarea></label><div id="ss-faltan" role="alert"></div><button type="button" class="btn primary big" data-a="ss-registrar">Registrar la salida</button></div>';
   },
   limpiar: () => { SS = null; }
@@ -1102,11 +1107,12 @@ ACC['ss-registrar'] = async el => {
   if (!x.chapa && !x.obs.trim() && !x.nombre.trim()) faltan.push('quién es o una observación para reconocerlo');
   const restr = restricto(); if (restr && x.personas > 0 && docsLeyendo('ss', x.personas)) { toast('Espere un momento: se está leyendo la cédula'); return; }
   if (restr && x.personas > 0 && docsFaltan('ss', x.personas)) faltan.push('la foto de la cédula de cada persona que sale (o marcar que no presentó documento)');
+  if (restr && tieneBaul(x.tipo || 'otro') && !x.fx.baul) faltan.push('la foto del baúl abierto o de la carga');
   if (faltan.length) { $('#ss-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(h).join('; ') + '.</div>'; return; }
   const ab = abiertoPorChapa(x.chapa); if (ab) { toast('Esa chapa sí figura adentro: abriendo su salida'); SS = null; return reemplazar('salida', { id: ab.id }); }
   if (!exigirPorton()) return; el.disabled = true; if (!(await conIdentidad('Confirmar el registro'))) { el.disabled = false; return; }
-  const cuerpo = { sal_id: x.sid, chapa: x.chapa, sin_entrada: true, personas_salida: x.personas, salida_obs: x.obs.trim(), conductor_nombre: x.nombre.trim(), conductor_ci: String(x.ci).trim(), revisado: [x.doc ? 'documentos' : '', x.baul ? 'baul' : ''].filter(Boolean), tipo: x.tipo || (x.chapa ? 'otro' : 'a_pie'), porton: porton(), hora_tel_ms: Date.now(), mini: x.mini || '', foto_salida: x.foto && x.foto.id ? x.foto.id : '' };
-  const fotos = {}; if (x.foto && !x.foto.id) fotos.salida = x.foto.data; if (restr) cuerpo.docs_salida = docsPayload('ss', x.personas, fotos, 'sdoc'); if (Object.keys(fotos).length) cuerpo.fotos = fotos;
+  const cuerpo = { sal_id: x.sid, chapa: x.chapa, sin_entrada: true, personas_salida: x.personas, salida_obs: x.obs.trim(), conductor_nombre: x.nombre.trim(), conductor_ci: String(x.ci).trim(), revisado: [x.doc ? 'documentos' : '', x.baul || x.fx.baul ? 'baul' : ''].filter(Boolean), tipo: x.tipo || (x.chapa ? 'otro' : 'a_pie'), foto_baul: x.fx.baul && x.fx.baul.id ? x.fx.baul.id : '', porton: porton(), hora_tel_ms: Date.now(), mini: x.mini || '', foto_salida: x.foto && x.foto.id ? x.foto.id : '' };
+  const fotos = {}; if (x.foto && !x.foto.id) fotos.salida = x.foto.data; if (x.fx.baul && !x.fx.baul.id) fotos.baul = x.fx.baul.data; if (restr) cuerpo.docs_salida = docsPayload('ss', x.personas, fotos, 'sdoc'); if (Object.keys(fotos).length) cuerpo.fotos = fotos;
   await encolar('salida', cuerpo, x.sid); SS = null;
   reemplazar('ok', fase ? { tipo: 'salida', chapa: x.chapa, lineas: ['Sin entrada registrada', '<span class="tag warn">Fase de implementación: sin alerta</span>'] }
                         : { tipo: 'salida', chapa: x.chapa, lineas: ['Salida sin entrada registrada'], avisos: ['<span>Queda marcada como <b>salida sin entrada</b> y se avisa a los directores.</span>'], cuidado: true });
@@ -1247,7 +1253,7 @@ VISTAS.mas = {
       '<div class="card lista">' + (esPortero() ? item('elegir-porton', 'Cambiar de portón', 'Ahora: ' + h(porton() || 'sin elegir')) : '') +
       item('ir-pendientes', 'Pendientes de envío', pend ? pend + ' sin enviar' + (err ? ' · ' + err + ' con error' : '') : 'Todo enviado') +
       item('tema', 'Pantalla ' + (cfg.tema === 'light' ? 'clara' : 'oscura'), 'Tocar para cambiar') + '</div>' +
-      (esAdmin() ? '<h3>Administración</h3><div class="card lista">' + item('ir-usuarios', 'Usuarios y códigos de acceso', 'Porteros, directores y quién recibe los avisos') + item('ir-chapas', 'Periódicos y chapas en observación', D.chapas.filter(c => c.tipo === 'periodico' && vigente(c)).length + ' periódicos vigentes · ' + D.chapas.filter(c => c.tipo === 'observado').length + ' en observación') + item('ir-parametros', 'Tiempos límite, modo restricto y avisos', 'De paso: ' + D.params.limite_paso_min + ' min · modo restricto ' + (restricto() ? 'encendido' : 'apagado') + ' · implementación ' + (enFase() ? 'encendida' : 'apagada')) + item('ir-whatsapp', 'WhatsApp y lectura por IA', 'Estado de los avisos y de los modelos') + '</div>' : '') +
+      (esAdmin() ? '<h3>Administración</h3><div class="card lista">' + item('ir-usuarios', 'Usuarios y códigos de acceso', 'Porteros, directores y quién recibe los avisos') + item('ir-chapas', 'Periódicos y chapas en observación', D.chapas.filter(c => c.tipo === 'periodico' && vigente(c)).length + ' periódicos vigentes · ' + D.chapas.filter(c => c.tipo === 'observado').length + ' en observación') + item('ir-parametros', 'Tiempos límite, alta seguridad y avisos', 'De paso: ' + D.params.limite_paso_min + ' min · alta seguridad ' + (restricto() ? 'encendida' : 'apagada') + ' · implementación ' + (enFase() ? 'encendida' : 'apagada')) + item('ir-whatsapp', 'WhatsApp y lectura por IA', 'Estado de los avisos y de los modelos') + '</div>' : '') +
       '<div class="card lista">' + item('actualizar-app', 'Buscar actualización', 'Versión ' + APP_VERSION) + item('salir', 'Cerrar sesión', 'Pide de nuevo el código de acceso') + '</div></div>';
   }
 };
@@ -1363,8 +1369,8 @@ VISTAS.parametros = {
   html: () => { const p = D.params.todos || {}; const si = v => /^(si|sí|true|1)$/i.test(String(v));
     const fase = si(p.fase_implementacion === undefined ? 'si' : p.fase_implementacion);
     const restr = si(p.modo_restricto); const lims = D.params.limites || {};
-    return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Tiempos límite, modo restricto y avisos</h2>' +
-      '<div class="card stack tight' + (restr ? ' bad' : '') + '"><label class="check" style="align-items:flex-start"><input type="checkbox" data-a="par-aviso" data-k="modo_restricto"' + (restr ? ' checked' : '') + '><span><b>Modo restricto' + (restr ? ': encendido' : ': apagado') + '</b><br><span class="hint">Encendido: el portero tiene que fotografiar la cédula de <b>todas</b> las personas que van en el vehículo, no solo la del conductor, a la entrada y a la salida. Vale para todos menos los periódicos.</span></span></label></div>' +
+    return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Tiempos límite, alta seguridad y avisos</h2>' +
+      '<div class="card stack tight' + (restr ? ' bad' : '') + '"><label class="check" style="align-items:flex-start"><input type="checkbox" data-a="par-aviso" data-k="modo_restricto"' + (restr ? ' checked' : '') + '><span><b>Alta seguridad' + (restr ? ': encendida' : ': apagada') + '</b><br><span class="hint">Encendida: a la entrada y a la salida el portero tiene que fotografiar la cédula de <b>todas</b> las personas que van en el vehículo (no solo la del conductor) y el <b>baúl abierto o la carga</b>. Vale para todos menos los periódicos; a pie, en bicicleta, en moto o en máquina no se pide el baúl.</span></span></label></div>' +
       '<div class="card stack tight' + (fase ? ' warn' : '') + '"><label class="check" style="align-items:flex-start"><input type="checkbox" data-a="par-aviso" data-k="fase_implementacion"' + (fase ? ' checked' : '') + '><span><b>Fase de implementación' + (fase ? ': encendida' : ': apagada') + '</b><br><span class="hint">Encendida: se puede registrar la salida de un vehículo que no tiene entrada, o la entrada de uno que figuraba adentro, sin que genere alerta ni aviso. Sirve mientras se empieza a usar el app. Apagada: cada uno de esos casos queda con alerta y se avisa a los directores.</span></span></label></div>' +
       PARAMS.map(x => '<form class="card stack tight" data-s="par-guardar" data-k="' + x[0] + '"><label class="f"><span>' + x[1] + ' (' + x[2] + ')</span><div class="row nw"><input type="number" inputmode="numeric" min="0" step="1" name="v" value="' + h(p[x[0]]) + '"><button type="submit" class="btn auto" style="flex:0 0 auto">Guardar</button></div><span class="hint">' + x[3] + '</span></label></form>').join('') +
       '<form class="card stack tight" data-s="par-limites"><h3>Tiempo límite por motivo de la visita</h3><p class="hint">En minutos (60 = 1 hora, 480 = 8 horas); 0 = sin límite. Cuando una visita supera su límite queda en alerta, se avisa a los directores de la estancia y, a la salida, el protocolo es obligatorio: cédula de todos, foto del baúl o de la carga y foto del frente del vehículo.</p>' +

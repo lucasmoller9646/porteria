@@ -1,5 +1,5 @@
 /**
- * Servidor del app "Portería" · portones Arroyito y Azotey (Google Apps Script) — versión 1.3.0
+ * Servidor del app "Portería" · portones Arroyito y Azotey (Google Apps Script) — versión 1.5.0
  * Estancias: Ypoti, Itavera y Guayevi (comparten los dos portones; el camino entre ellos es público).
  *
  * Es un proyecto SEPARADO de los otros apps (Registro de manejo, Orden de compra, Maquinaria): otro proyecto de
@@ -42,7 +42,7 @@
  * Actualización: pegar el archivo nuevo, guardar, ejecutar "instalar" (agrega hojas y columnas nuevas sin tocar los
  *   datos) y Implementar › Administrar implementaciones › lápiz › Versión "Nueva versión" › Implementar.
  */
-const VERSION = '1.3.0';
+const VERSION = '1.5.0';
 const CONFIG = {
   FOLDER_ID: '',           // vacío = se crea sola la carpeta CARPETA_NOMBRE en "Mi unidad" (el id queda en Propiedades)
   CARPETA_NOMBRE: 'Portería Arroyito-Azotey (base de datos)',
@@ -79,7 +79,7 @@ const CAB = {
 };
 const PARAMETROS_INICIALES = [
   ['fase_implementacion', 'si', 'Fase de implementación: una salida sin entrada (o una entrada de quien figuraba adentro) se registra sin alerta ni aviso'],
-  ['modo_restricto', 'no', 'Modo restricto: se fotografía la cédula de TODOS los ocupantes (no solo del conductor), a la entrada y a la salida'],
+  ['modo_restricto', 'no', 'Alta seguridad: a la entrada y a la salida se fotografía la cédula de TODOS los ocupantes (no solo del conductor) y el baúl abierto o la carga'],
   ['limite_paso_min', '40', 'Minutos que tiene un vehículo "de paso" para salir antes de la alerta'],
   ['limites_motivo', JSON.stringify({ 'Trabajo': 720, 'Proveedor o servicio': 240, 'Descarga de materia prima': 180, 'Entrega o retiro de carga': 180, 'Visita': 480, 'Paseo o conocer': 240, 'Vecino': 720, 'Otro': 240 }), 'Tiempo límite (minutos) por motivo de la visita; 0 = sin límite. Al superarlo hay alerta y protocolo de salida'],
   ['aviso_ingresos', 'si', 'WhatsApp a los directores de la estancia cada vez que alguien ingresa con destino a ella'],
@@ -496,7 +496,7 @@ function salida_(u, b) {
       const lista = chapaLista_(chapa); const fase = si_(p.fase_implementacion); const esPer = !!(lista && lista.tipo === 'periodico');
       // En fase de implementación es normal que salga quien entró antes de empezar a usar el app: se registra sin alerta.
       const n = { id: sid, estado: 'salio', periodico: esPer ? 'si' : '', fecha: dia_(ms), entrada_en: '', chapa: chapa, conductor_nombre: txt_(b.conductor_nombre, 120), conductor_ci: String(b.conductor_ci || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20), destino: '', motivo: fase ? 'Sin entrada (fase de implementación)' : '', tipo: CONFIG.TIPOS.indexOf(b.tipo) >= 0 ? b.tipo : 'otro', entrada_porton: '', salida_porton: porton, alertas: fase ? '' : 'salida_sin_entrada', sin_chapa: chapa ? '' : 'si', entrada_ms: '', salida_en: iso_(ms), salida_ms: String(ms), salida_por: u.nombre, salida_por_id: u.id, personas_salida: String(pers), salida_obs: txt_(b.salida_obs, 300), revisado: lista_(b.revisado).join(','), foto_salida: fotoSalida, foto_mini: '', app_version: txt_(b.appv, 12) };
-      { const ds = docs_(b.docs_salida, b.fotos, sid, 'sdoc'); n.docs_salida = ds.length ? JSON.stringify(ds) : ''; }
+      { const ds = docs_(b.docs_salida, b.fotos, sid, 'sdoc'); n.docs_salida = ds.length ? JSON.stringify(ds) : ''; n.foto_baul = fotoDe_({ id: sid, foto_baul: b.foto_baul }, b.fotos, 'baul'); }
       if (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{100,16000}$/.test(String(b.mini || ''))) { try { n.foto_mini = guardarFoto_(sid, 'mini', b.mini); } catch (e) {} }
       nuevaFila_(n, ''); marcarProcesado_('sal_' + sid);
       if (!esPer && !fase && si_(p.aviso_novedades)) encolar_('novedad', n, ['salió un vehículo que no tenía entrada registrada', vehiculoTxt_(n), 'Salieron ' + pers + ' persona(s). ' + (n.conductor_nombre ? 'Conductor: ' + n.conductor_nombre + '. ' : '') + (n.salida_obs || 'Sin observaciones'), porton + ', ' + diaHora_(ms)], 'sinent');
