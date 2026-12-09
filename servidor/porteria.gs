@@ -42,7 +42,7 @@
  * Actualización: pegar el archivo nuevo, guardar, ejecutar "instalar" (agrega hojas y columnas nuevas sin tocar los
  *   datos) y Implementar › Administrar implementaciones › lápiz › Versión "Nueva versión" › Implementar.
  */
-const VERSION = '1.8.0';
+const VERSION = '1.9.0';
 const CONFIG = {
   FOLDER_ID: '',           // vacío = se crea sola la carpeta CARPETA_NOMBRE en "Mi unidad" (el id queda en Propiedades)
   CARPETA_NOMBRE: 'Portería Arroyito-Azotey (base de datos)',
@@ -85,7 +85,7 @@ const PARAMETROS_INICIALES = [
   ['limites_motivo', JSON.stringify({ 'Trabajo': 720, 'Proveedor o servicio': 240, 'Descarga de materia prima': 180, 'Entrega o retiro de carga': 180, 'Visita': 480, 'Paseo o conocer': 240, 'Vecino': 720, 'Otro': 240 }), 'Tiempo límite (minutos) por motivo de la visita; 0 = sin límite. Al superarlo hay alerta y protocolo de salida'],
   ['aviso_ingresos', 'si', 'WhatsApp a los directores de la estancia cada vez que alguien ingresa con destino a ella'],
   ['aviso_paso', 'si', 'WhatsApp a todos cuando un vehículo de paso supera el límite'],
-  ['aviso_novedades', 'si', 'WhatsApp por novedades: personas que no coinciden, salida sin entrada, chapa en observación'],
+  ['aviso_novedades', 'si', 'WhatsApp por novedades: tiempo límite superado, personas que no coinciden, salida sin entrada, chapa en observación'],
   ['aviso_salidas', 'no', 'WhatsApp a los directores de la estancia también en cada salida'],
   ['retencion_ci_dias', '0', 'Días que se guardan las fotos de las cédulas (0 = no se borran)']
 ];
@@ -522,7 +522,7 @@ function salida_(u, b) {
     guardarMov_(v); marcarProcesado_('sal_' + sid);
     const aQuien = v.destino === CONFIG.PASO ? 'iba de paso' : 'iba a ' + v.destino;
     if (!esPeriodico && noCoinciden && si_(p.aviso_novedades)) encolar_('novedad', v, ['en la salida no coincide la cantidad de personas (entraron ' + v.personas + ', salen ' + pers + ')', vehiculoTxt_(v), 'El vehículo ' + aQuien + ' y estuvo ' + duracionTxt_(min) + ' adentro. ' + (v.salida_obs || 'Sin observaciones'), porton + ', ' + diaHora_(ms)], 'pers');
-    else if (!esPeriodico && CONFIG.ESTANCIAS.indexOf(v.destino) >= 0 && si_(p.aviso_salidas)) encolar_('novedad', v, ['salió el vehículo que había ingresado a ' + v.destino, vehiculoTxt_(v), 'Estuvo ' + duracionTxt_(min) + ' adentro. Salieron ' + pers + ' persona(s)', porton + ', ' + diaHora_(ms)], 'sal');
+    else if (!esPeriodico && CONFIG.ESTANCIAS.indexOf(v.destino) >= 0 && si_(p.aviso_salidas)) encolar_('novedad', v, ['salió el vehículo que había ingresado a ' + v.destino, vehiculoTxt_(v), 'Estuvo ' + duracionTxt_(min) + ' adentro. Salieron ' + pers + ' persona(s)', porton + ', ' + diaHora_(ms)], 'sal', 'salidas');
     subirRev_(); proxPaso_(); purgarVivo_();
     log_(u, 'salida', v.id, (v.chapa || 'sin chapa') + ' · ' + duracionTxt_(min) + ' · entraron ' + v.personas + ', salen ' + pers, b.appv);
     return Object.assign(estado_(u, b, true), { mov_id: v.id, minutos: min });
@@ -650,7 +650,7 @@ function cerrar_(u, b) {
 }
 function usuariosLista_(u) {
   exigirAdmin_(u);
-  return { ok: true, usuarios: leer_('usuarios').filas.map(f => ({ id: f.id, nombre: f.nombre, rol: f.rol, telefono: f.telefono, idioma: f.idioma || 'es', estancias: lista_(f.estancias), avisos: f.avisos || 'si', porton: f.porton, token_pista: f.token_pista, activo: si_(f.activo), nota: f.nota, creado_en: f.creado_en, ultimo_acceso: f.ultimo_acceso })) };
+  return { ok: true, usuarios: leer_('usuarios').filas.map(f => ({ id: f.id, nombre: f.nombre, rol: f.rol, telefono: f.telefono, idioma: f.idioma || 'es', estancias: lista_(f.estancias), avisos: avisosDe_(f.avisos), porton: f.porton, token_pista: f.token_pista, activo: si_(f.activo), nota: f.nota, creado_en: f.creado_en, ultimo_acceso: f.ultimo_acceso })) };
 }
 function usuarioGuardar_(u, b) {
   exigirAdmin_(u); const d = b.usuario || {};
@@ -663,7 +663,7 @@ function usuarioGuardar_(u, b) {
     if (f && f.rol === 'admin' && si_(f.activo) && (rol !== 'admin' || !activo)) exigir_(t.filas.some(x => x !== f && x.rol === 'admin' && si_(x.activo)), 'Tiene que quedar al menos un administrador activo');
     const tel = telefono_(d.telefono); exigir_(!String(d.telefono || '').trim() || tel.length >= 10, 'El teléfono no parece válido (con código de país: 595…)');
     const est = lista_(d.estancias).filter(e => e === '*' || CONFIG.ESTANCIAS.indexOf(e) >= 0);
-    const datos = { nombre: nombre, rol: rol, telefono: tel, idioma: d.idioma === 'pt_BR' ? 'pt_BR' : 'es', estancias: est.join(','), avisos: d.avisos === 'no' || d.avisos === false ? 'no' : 'si', porton: CONFIG.PORTONES.indexOf(d.porton) >= 0 ? d.porton : '', activo: activo ? 'si' : 'no', nota: txt_(d.nota, 200) };
+    const datos = { nombre: nombre, rol: rol, telefono: tel, idioma: d.idioma === 'pt_BR' ? 'pt_BR' : 'es', estancias: est.join(','), avisos: avisosGuardar_(d.avisos), porton: CONFIG.PORTONES.indexOf(d.porton) >= 0 ? d.porton : '', activo: activo ? 'si' : 'no', nota: txt_(d.nota, 200) };
     let token = '';
     if (!f) { token = tokenNuevo_(); f = Object.assign({ id: nuevoId_('u'), token: token, token_hash: hashToken_(token), token_pista: token.slice(-4), creado_en: iso_(Date.now()), creado_por: u.nombre, ultimo_acceso: '' }, datos); agregar_('usuarios', f); log_(u, 'usuario_nuevo', f.id, nombre + ' · ' + rol, b.appv); }
     else { Object.assign(f, datos); if (b.nuevo_token) { token = tokenNuevo_(); f.token = token; f.token_hash = hashToken_(token); f.token_pista = token.slice(-4); } escribir_('usuarios', f); log_(u, b.nuevo_token ? 'usuario_token' : 'usuario_editar', f.id, nombre + ' · ' + rol + (activo ? '' : ' · baja'), b.appv); }
@@ -713,15 +713,22 @@ function vehiculoTxt_(v) { return (TIPO_TXT[v.tipo] || 'Vehículo') + (v.chapa ?
 function personasTxt_(v) { const o = ent_(v.otras_personas, 0); return (v.conductor_nombre || 'sin nombre registrado') + (o > 0 ? ' + ' + o + (o === 1 ? ' persona' : ' personas') : ', sin acompañantes'); }
 function motivoTxt_(v) { return v.motivo + (v.motivo_detalle ? ' (' + v.motivo_detalle + ')' : '') + ' · ' + (v.carga === 'si' ? 'con carga' + (v.carga_detalle ? ': ' + v.carga_detalle : '') : 'sin carga'); }
 function varWA_(s) { return String(s === undefined || s === null || s === '' ? '-' : s).replace(/[\r\n\t]+/g, ' ').replace(/ {4,}/g, '   ').slice(0, 300); }
-function destinatarios_(evento, v) {
-  const us = usuarios_().filter(x => si_(x.activo) && x.telefono && String(x.avisos || '').toLowerCase() !== 'no');
+/* Tipos de aviso que cada usuario puede recibir (columna «avisos»: lista separada por coma; «si» = los de siempre; «no» = ninguno). */
+const TIPOS_AVISO = ['ingresos', 'salidas', 'paso', 'tiempo', 'novedades'];
+const AVISOS_DEF = ['ingresos', 'paso', 'tiempo', 'novedades'];
+function avisosDe_(v) { const s = String(v === undefined || v === null ? '' : v).trim().toLowerCase(); if (s === '' || s === 'si' || s === 'sí') return AVISOS_DEF.slice(); if (s === 'no') return []; return lista_(s).filter(t => TIPOS_AVISO.indexOf(t) >= 0); }
+function avisosGuardar_(v) { const l = Array.isArray(v) ? v.map(x => String(x).toLowerCase()).filter(t => TIPOS_AVISO.indexOf(t) >= 0) : v === false || v === 'no' ? [] : v === true || v === 'si' || v === undefined ? AVISOS_DEF.slice() : avisosDe_(v); return l.length ? TIPOS_AVISO.filter(t => l.indexOf(t) >= 0).join(',') : 'no'; }
+const tipoAvisoDe_ = evento => evento === 'ingreso' ? 'ingresos' : evento === 'alerta_paso' ? 'paso' : 'novedades';
+function destinatarios_(evento, v, tipo) {
+  tipo = tipo || tipoAvisoDe_(evento);
+  const us = usuarios_().filter(x => si_(x.activo) && x.telefono && avisosDe_(x.avisos).indexOf(tipo) >= 0);
   const deEstancia = e => us.filter(x => { const l = lista_(x.estancias); return l.indexOf('*') >= 0 || l.indexOf(e) >= 0; });
   if (evento === 'ingreso') return deEstancia(v.destino);
   if (evento === 'alerta_paso') return us;
   return CONFIG.ESTANCIAS.indexOf(v.destino) >= 0 ? deEstancia(v.destino) : us;
 }
-function encolar_(evento, v, vars, clave) {
-  const prueba = telefono_(prop_('WHATSAPP_PRUEBA')); let dest = destinatarios_(evento, v);
+function encolar_(evento, v, vars, clave, tipo) {
+  const prueba = telefono_(prop_('WHATSAPP_PRUEBA')); let dest = destinatarios_(evento, v, tipo);
   if (prueba) dest = dest.length ? [{ nombre: 'PRUEBA (' + dest.map(x => x.nombre).join(', ') + ')', telefono: prueba, idioma: 'es' }] : [];
   if (!dest.length) return 0;
   const ya = {}; leerCola_(400).forEach(r => { if (r.mov_id === v.id && r.evento === evento && r.clave === String(clave)) ya[r.numero] = 1; });
@@ -773,7 +780,7 @@ function revisarPaso_() {
     const paso = v.destino === CONFIG.PASO;
     v.alerta_paso_en = iso_(ahora); v.limite_min = String(lim); agregarAlerta_(v, paso ? 'paso_demora' : 'tiempo_excedido'); guardarMov_(v); n++;
     if (paso) { if (si_(p.aviso_paso)) encolar_('alerta_paso', v, [duracionTxt_(min), String(lim), vehiculoTxt_(v), personasTxt_(v), v.entrada_porton + ', ' + diaHora_(Number(v.entrada_ms))], 'paso'); }
-    else if (si_(p.aviso_novedades)) encolar_('novedad', v, ['superó el tiempo límite de su visita a ' + v.destino + ' (' + v.motivo + ': ' + duracionTxt_(lim) + ') y sigue adentro', vehiculoTxt_(v), 'Lleva ' + duracionTxt_(min) + ' adentro. ' + personasTxt_(v) + '. A la salida se le pide el protocolo completo', v.entrada_porton + ', ' + diaHora_(Number(v.entrada_ms))], 'tiempo');
+    else if (si_(p.aviso_novedades)) encolar_('novedad', v, ['superó el tiempo límite de su visita a ' + v.destino + ' (' + v.motivo + ': ' + duracionTxt_(lim) + ') y sigue adentro', vehiculoTxt_(v), 'Lleva ' + duracionTxt_(min) + ' adentro. ' + personasTxt_(v) + '. A la salida se le pide el protocolo completo', v.entrada_porton + ', ' + diaHora_(Number(v.entrada_ms))], 'tiempo', 'tiempo');
   });
   if (n) subirRev_(); proxPaso_(); return n;
 }

@@ -310,6 +310,18 @@ paso('modo restricto y límite por motivo: cédulas de los acompañantes, alerta
   assert.strictEqual(E.tabla('chapas').filter(c => c.chapa === 'VEH102')[0].vehiculo, 'moto', 'el vehículo que eligió el portero queda en la lista'); }
 paso('token visible en la hoja; periódicos con vehículo y foto del baúl a la entrada y a la salida');
 
+/* avisos por tipo: cada usuario elige cuáles recibe */
+{ const ru = nuevo({ nombre: 'Dir Solo Novedades', rol: 'visor', telefono: '0981 111222', estancias: ['Guayevi'], avisos: ['novedades', 'tiempo'] });
+  const fu = E.tabla('usuarios').filter(x => x.nombre === 'Dir Solo Novedades')[0]; assert.strictEqual(fu.avisos, 'tiempo,novedades', 'se guardan solo los tipos elegidos');
+  const lu = E.post({ accion: 'usuarios_lista', token: ADMIN }).usuarios.filter(x => x.nombre === 'Dir Solo Novedades')[0]; assert.deepStrictEqual(lu.avisos, ['tiempo', 'novedades']);
+  assert.deepStrictEqual(E.post({ accion: 'usuarios_lista', token: ADMIN }).usuarios.filter(x => x.nombre === 'Lucas')[0].avisos, ['ingresos', 'paso', 'tiempo', 'novedades'], 'los usuarios de antes («si») reciben los de siempre');
+  const n0 = E.tabla('whatsapp').length; const mg = mov({ chapa: 'GUA 321', destino: 'Guayevi', motivo: 'Visita' }); assert(E.post({ accion: 'entrada', token: P2, mov: mg, fotos: { vehiculo: JPG } }).ok);
+  assert(!E.tabla('whatsapp').slice(n0).some(w => w.para === 'Dir Solo Novedades'), 'no recibe el ingreso');
+  E.avanzar(9 * 3600000); E.ejecutar('tic'); assert(E.tabla('whatsapp').slice(n0).some(w => w.para === 'Dir Solo Novedades' && w.evento === 'novedad' && w.clave === 'tiempo'), 'recibe el tiempo límite superado');
+  assert(E.post({ accion: 'usuario_guardar', token: ADMIN, usuario: { id: fu.id, nombre: 'Dir Solo Novedades', rol: 'visor', telefono: '0981 111222', estancias: ['Guayevi'], avisos: [] } }).ok);
+  assert.strictEqual(E.tabla('usuarios').filter(x => x.id === fu.id)[0].avisos, 'no', 'sin ninguno marcado no recibe nada'); }
+paso('avisos por tipo: cada usuario elige ingresos, salidas, de paso, tiempo límite y otras novedades');
+
 /* token nuevo y baja */
 const uY = E.post({ accion: 'usuarios_lista', token: ADMIN }).usuarios.filter(u => u.nombre === 'Director Ypoti')[0];
 r = E.post({ accion: 'usuario_guardar', token: ADMIN, usuario: Object.assign({}, uY), nuevo_token: true }); assert(r.ok && r.token && r.token !== VY); assert(E.post({ accion: 'sync', token: VY }).sesion_invalida, 'el token viejo deja de valer'); assert(E.post({ accion: 'sync', token: r.token }).ok);
