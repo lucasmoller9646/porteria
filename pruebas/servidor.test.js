@@ -246,15 +246,17 @@ paso('fase de implementación: sin alerta ni aviso para la salida sin entrada y 
 { const fPrev = E.fetch; let llamadas = [];
   E.fetch = (url, o, reg) => { if (!/anthropic/.test(url)) return fPrev(url, o, reg); llamadas.push(reg.cuerpo);
     if (reg.cuerpo.output_config && reg.cuerpo.output_config.effort) return { code: 400, body: { error: { message: 'effort no admitido en este modelo' } } };
-    return { code: 200, body: { stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: 'veo una chapa…' }, { type: 'text', text: JSON.stringify({ chapa: 'AAKT318', tipo: 'tractor', descripcion: 'null', personas_visibles: -1, confianza: 'alta' }) }] } }; };
+    return { code: 200, body: { stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: 'veo una chapa…' }, { type: 'text', text: JSON.stringify({ chapa: 'AAKT318', pais: 'PY', tipo: 'tractor', descripcion: 'null', personas_visibles: -1, confianza: 'alta' }) }] } }; };
   const mi = mov({ chapa: 'IAIA 001' }); r = E.post({ accion: 'ia_foto', token: P2, clase: 'vehiculo', mov_id: mi.id, imagen: JPG });
-  assert(r.ia && r.lectura.chapa === 'AAKT318' && r.lectura.tipo === 'maquinaria' && r.lectura.personas_visibles === null && r.lectura.descripcion === '', JSON.stringify(r));
-  assert.strictEqual(llamadas.length, 2, 'si el modelo rechaza una opción, reintenta sin ella'); assert(llamadas[0].max_tokens >= 2000 && llamadas[0].output_config.format.type === 'json_schema' && llamadas[1].output_config.format && !llamadas[1].output_config.effort);
+  assert(r.ia && r.lectura.chapa === 'AAKT318' && r.lectura.pais === 'PY' && r.lectura.tipo === 'maquinaria' && r.lectura.personas_visibles === null && r.lectura.descripcion === '', JSON.stringify(r));
+  assert.strictEqual(llamadas.length, 2, 'si el modelo rechaza una opción, reintenta sin ella'); assert(llamadas[0].output_config.format.schema.required.indexOf('pais') >= 0 && llamadas[0].max_tokens >= 2000 && llamadas[0].output_config.format.type === 'json_schema' && llamadas[1].output_config.format && !llamadas[1].output_config.effort);
   E.fetch = (url, o, reg) => /anthropic/.test(url) ? { code: 200, body: { stop_reason: 'max_tokens', content: [{ type: 'thinking', thinking: '…' }] } } : fPrev(url, o, reg);
   r = E.post({ accion: 'ia_foto', token: P2, clase: 'doc1', mov_id: mi.id, imagen: JPG }); assert(r.ok && r.foto && !r.ia && /max_tokens/.test(r.ia_error), 'cuando la IA no devuelve datos, el app recibe el motivo: ' + JSON.stringify(r));
   E.fetch = (url, o, reg) => /anthropic/.test(url) ? { code: 401, body: { error: { message: 'invalid x-api-key' } } } : fPrev(url, o, reg);
   r = E.post({ accion: 'ia_foto', token: P2, clase: 'sdoc2', mov_id: mi.id, imagen: JPG }); assert(/401: invalid x-api-key/.test(r.ia_error));
   E.fetch = fPrev; }
+{ const mp = mov({ chapa: 'BRA 1D23', chapa_pais: 'BR' }); assert(E.post({ accion: 'entrada', token: P2, mov: mp, fotos: { vehiculo: JPG } }).ok); assert.strictEqual(E.tabla('vivo').filter(x => x.id === mp.id)[0].chapa_pais, 'BR');
+  const mq = mov({ chapa: 'XYZ 999', chapa_pais: 'XX' }); assert(E.post({ accion: 'entrada', token: P2, mov: mq, fotos: { vehiculo: JPG } }).ok); assert.strictEqual(E.tabla('vivo').filter(x => x.id === mq.id)[0].chapa_pais, '', 'un país desconocido no se guarda'); }
 paso('IA: respuesta con razonamiento, formato fijo, reintento sin la opción rechazada y motivo del error visible');
 
 /* índice de vehículos para el teléfono: va solo lo que cambió */

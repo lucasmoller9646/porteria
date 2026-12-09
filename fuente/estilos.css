@@ -231,3 +231,9 @@ dl.datos .marca-e{--m:26px;margin-right:6px}
 .tipos2 .btn .e{font-size:26px;line-height:1}
 .doc .foto .img{width:76px;height:58px;font-size:22px}
 .doc .row{gap:8px}
+
+/* país de la chapa */
+.bandera{display:inline-block;margin-left:6px;font-size:.95em;line-height:1;vertical-align:middle;opacity:.9;cursor:default}
+.placa.xl + .bandera{font-size:22px;margin-left:8px}
+.bandera.mal{color:var(--bad);font-weight:800;font-family:var(--font-display)}
+.hint.pais{margin:2px 0 0}

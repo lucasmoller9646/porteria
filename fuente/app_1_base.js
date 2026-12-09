@@ -13,7 +13,51 @@ const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const h = s => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const normChapa = s => String(s || '').toUpperCase().normalize('NFD').replace(/[^A-Z0-9]/g, '').slice(0, 12);
-function fmtChapa(c) { c = String(c || ''); const m = /^([A-Z]{3,4})(\d{3})$/.exec(c) || /^(\d{3})([A-Z]{4})$/.exec(c); return m ? m[1] + ' ' + m[2] : c; }
+function fmtChapa(c) { c = String(c || ''); let m = /^([A-Z]{2})(\d{3})([A-Z]{2})$/.exec(c) || /^([A-Z])(\d{3})([A-Z]{3})$/.exec(c); if (m) return m[1] + ' ' + m[2] + ' ' + m[3]; m = /^([A-Z]{3,4})(\d{3,4})$/.exec(c) || /^(\d{3,4})([A-Z]{3,4})$/.exec(c); return m ? m[1] + ' ' + m[2] : c; }
+
+/* ---------- país de la chapa ----------
+   Formatos del Mercosur (nuevos) y anteriores de los países de América Latina, en orden de probabilidad para estos portones.
+   Una chapa puede encajar en varios países (ABC 123 es Paraguay anterior, Argentina anterior, Perú, Colombia…): manda el
+   primero, salvo que la IA haya visto el país en la foto. Si no encaja en ningún formato, se marca con ✕. */
+const PAISES = { PY: ['🇵🇾', 'Paraguay'], BR: ['🇧🇷', 'Brasil'], AR: ['🇦🇷', 'Argentina'], UY: ['🇺🇾', 'Uruguay'], BO: ['🇧🇴', 'Bolivia'], CL: ['🇨🇱', 'Chile'], PE: ['🇵🇪', 'Perú'], CO: ['🇨🇴', 'Colombia'], EC: ['🇪🇨', 'Ecuador'], VE: ['🇻🇪', 'Venezuela'], MX: ['🇲🇽', 'México'], otro: ['🌎', 'otro país'] };
+const FORMATOS_CHAPA = [
+  [/^[A-Z]{4}\d{3}$/, 'PY', 'Mercosur, auto'], [/^\d{3}[A-Z]{4}$/, 'PY', 'Mercosur, moto'],
+  [/^[A-Z]{3}\d[A-Z]\d{2}$/, 'BR', 'Mercosur'],
+  [/^[A-Z]{2}\d{3}[A-Z]{2}$/, 'AR', 'Mercosur, auto'], [/^[A-Z]\d{3}[A-Z]{3}$/, 'AR', 'Mercosur, moto'],
+  [/^[A-Z]{3}\d{4}$/, 'BR', 'anterior'], [/^[A-Z]{3}\d{4}$/, 'UY', 'Mercosur, auto'],
+  [/^[A-Z]{3}\d{3}$/, 'PY', 'anterior, auto'], [/^\d{3}[A-Z]{3}$/, 'PY', 'anterior, moto'],
+  [/^[A-Z]{3}\d{3}$/, 'AR', 'anterior'], [/^\d{3}[A-Z]{3}$/, 'AR', 'anterior, moto'], [/^[A-Z]\d{6,7}$/, 'AR', 'muy antigua'],
+  [/^[A-Z]{3}\d{3}$/, 'UY', 'Mercosur, moto'], [/^[A-Z]\d{6}$/, 'UY', 'anterior'],
+  [/^\d{4}[A-Z]{3}$/, 'BO', ''], [/^\d{3}[A-Z]{3}$/, 'BO', 'anterior'],
+  [/^[A-Z]{4}\d{2}$/, 'CL', ''], [/^[A-Z]{2}\d{4}$/, 'CL', 'anterior'], [/^[A-Z]{3}\d{2}$/, 'CL', 'moto'], [/^[A-Z]{2}\d{3}$/, 'CL', 'moto anterior'],
+  [/^[A-Z]\d[A-Z]\d{3}$/, 'PE', ''], [/^[A-Z]{3}\d{3}$/, 'PE', ''], [/^[A-Z]{2}\d{4}$/, 'PE', 'anterior'], [/^\d{4}[A-Z]{2}$/, 'PE', 'moto'],
+  [/^[A-Z]{3}\d{3}$/, 'CO', ''], [/^[A-Z]{3}\d{2}[A-Z]$/, 'CO', 'moto'],
+  [/^[A-Z]{3}\d{3,4}$/, 'EC', ''], [/^[A-Z]{2}\d{3}[A-Z]$/, 'EC', 'moto'],
+  [/^[A-Z]{2}\d{3}[A-Z]{2}$/, 'VE', ''], [/^[A-Z]{3}\d{2}[A-Z]$/, 'VE', 'anterior'], [/^[A-Z]\d{2}[A-Z]{2}\d$/, 'VE', 'moto'],
+  [/^[A-Z]{3}\d{3}[A-Z]$/, 'MX', ''], [/^[A-Z]{3}\d{4}$/, 'MX', 'anterior'], [/^[A-Z]{2}\d{5}$/, 'MX', 'anterior']
+];
+/** País de una chapa: { pais, formato, otros: [países posibles además del elegido], ia } o null si no encaja en ningún formato. */
+function infoChapa(c, paisIA) {
+  c = normChapa(c); if (c.length < 5) return null;
+  const hits = FORMATOS_CHAPA.filter(f => f[0].test(c)); const paises = Array.from(new Set(hits.map(f => f[1])));
+  if (!hits.length) return null;
+  const elegido = paisIA && paises.indexOf(paisIA) >= 0 ? paisIA : paises[0]; const f = hits.filter(x => x[1] === elegido)[0];
+  return { pais: elegido, formato: f[2], otros: paises.filter(p => p !== elegido), ia: !!paisIA && paisIA === elegido };
+}
+const nombrePais = p => (PAISES[p] || PAISES.otro)[1];
+/** Ícono discreto junto a la chapa: la bandera del país, o ✕ si la chapa no tiene un formato conocido. */
+function banderaChapa(c, paisIA) {
+  if (!c) return ''; const i = infoChapa(c, paisIA === 'otro' ? '' : paisIA);
+  if (!i) return '<span class="bandera mal" title="No coincide con ningún formato de chapa del Mercosur ni de América Latina" aria-label="Chapa con formato desconocido">✕</span>';
+  const tt = nombrePais(i.pais) + (i.formato ? ' · ' + i.formato : '') + (i.otros.length ? ' · también puede ser de ' + i.otros.map(nombrePais).join(', ') : '');
+  return '<span class="bandera" title="' + h(tt) + '" aria-label="' + h(tt) + '">' + PAISES[i.pais][0] + '</span>';
+}
+/** Línea de ayuda bajo el campo de la chapa. */
+function lineaPais(c, paisIA) {
+  if (normChapa(c).length < 5) return ''; const i = infoChapa(c, paisIA === 'otro' ? '' : paisIA);
+  if (!i) return '<span class="bandera mal">✕</span> No coincide con ningún formato de chapa del Mercosur ni de América Latina: revise que esté bien escrita.';
+  return PAISES[i.pais][0] + ' ' + h(nombrePais(i.pais)) + (i.formato ? ' · ' + h(i.formato) : '') + (i.ia ? ' · visto en la foto' : i.otros.length ? ' <span class="muted">(también puede ser de ' + h(i.otros.map(nombrePais).join(', ')) + ')</span>' : '');
+}
 const nuevoId = p => p + Array.from(crypto.getRandomValues(new Uint8Array(9))).map(b => ('0' + b.toString(16)).slice(-2)).join('');
 const dos = n => String(n).padStart(2, '0');
 function partes(ms) { const o = {}; new Intl.DateTimeFormat('en-GB', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(ms)).forEach(p => o[p.type] = p.value); if (o.hour === '24') o.hour = '00'; return o; }

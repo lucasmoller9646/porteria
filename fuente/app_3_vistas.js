@@ -114,7 +114,7 @@ ACC['hi-csv'] = () => {
 const VEH = {};
 VISTAS.vehiculo = {
   html: a => {
-    const r = VEH[a.chapa]; const cab = '<button type="button" class="back" data-a="volver">← Volver</button><div class="center"><span class="placa xl">' + h(fmtChapa(a.chapa)) + '</span></div>';
+    const r = VEH[a.chapa]; const cab = '<button type="button" class="back" data-a="volver">← Volver</button><div class="center"><span class="placa xl">' + h(fmtChapa(a.chapa)) + '</span>' + banderaChapa(a.chapa) + '</div>';
     if (!r) return '<div class="stack">' + cab + '<div class="card" id="veh-carga"><span class="spin"></span> Buscando las visitas…</div></div>';
     const x = r.indice;
     return '<div class="stack">' + cab + (r.lista ? '<div class="card ' + (r.lista.tipo === 'periodico' ? 'ok' : 'bad') + '"><b>' + (r.lista.tipo === 'periodico' ? 'Chapa de periódico' : 'Chapa en observación') + '</b>' + (r.lista.titular ? ' · ' + h(r.lista.titular) : '') + (r.lista.nota ? '<br><span class="small">' + h(r.lista.nota) + '</span>' : '') + '</div>' : '') +

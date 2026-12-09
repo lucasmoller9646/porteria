@@ -159,6 +159,14 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
   v = E.tabla('vivo').filter(x => x.chapa === 'NOE123')[0]; assert(v.alertas === 'salida_sin_entrada' && v.foto_salida && v.foto_baul && v.tipo === 'camioneta' && v.personas_salida === '1'); assert(E.tabla('whatsapp').some(w => w.mov_id === v.id && /no tenía entrada/.test(w.vars)));
   paso('la chapa decide al instante con lo que hay en el teléfono; reingreso de un conocido; el portero puede corregir entrada/salida y queda la alerta');
 
+  /* --- país de la chapa: bandera discreta o ✕ si no tiene un formato conocido --- */
+  await B.page.fill('#pc', 'BFGH921'); await B.page.waitForFunction(() => /Paraguay · Mercosur, auto/.test(document.querySelector('#pb-sug').textContent)); assert.strictEqual(await B.page.locator('#pb-sug .mov .bandera').count() >= 0, true);
+  await B.page.fill('#pc', 'AB123CD'); await B.page.waitForFunction(() => /Argentina · Mercosur, auto/.test(document.querySelector('#pb-sug').textContent));
+  await B.page.fill('#pc', 'ABC1D23'); await B.page.waitForFunction(() => /Brasil · Mercosur/.test(document.querySelector('#pb-sug').textContent));
+  await B.page.fill('#pc', 'ABCD1234'); await B.page.waitForFunction(() => /No coincide con ningún formato/.test(document.querySelector('#pb-sug').textContent)); await cap(B.page, '17d_chapa_desconocida'); await B.page.fill('#pc', '');
+  await B.page.click('nav [data-tab="adentro"]'); await B.page.waitForSelector('.mov .placa'); assert((await B.page.locator('.mov .bandera').count()) >= 1, 'las tarjetas llevan la bandera'); await B.page.click('nav [data-tab="porton"]'); await B.page.waitForSelector('#pc');
+  paso('país de la chapa: Paraguay, Argentina y Brasil reconocidos; formato desconocido con ✕');
+
   /* --- sin chapa: primero entra o sale, después qué es; botón de volver en la cabecera --- */
   assert.strictEqual(await B.page.evaluate(() => getComputedStyle(document.querySelector('#cab')).position), 'fixed', 'la cabecera queda fija'); assert(/user-scalable=no/.test(await B.page.getAttribute('meta[name=viewport]', 'content')) && /maximum-scale=1/.test(await B.page.getAttribute('meta[name=viewport]', 'content')), 'escala fija');
   assert.strictEqual(await B.page.locator('#cab-volver:visible').count(), 0, 'en el inicio no hay a dónde volver');
