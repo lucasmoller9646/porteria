@@ -276,7 +276,7 @@ dl.datos .marca-e{--m:26px;margin-right:6px}
 <script>
 (function(){
 'use strict';
-const APP_VERSION = '1.11.0';
+const APP_VERSION = '1.12.0';
 const ZONA = 'America/Asuncion';
 const TIPOS = [['camioneta', 'Camioneta', '🛻'], ['auto', 'Auto', '🚗'], ['camion', 'Camión', '🚚'], ['moto', 'Moto', '🏍️'], ['bicicleta', 'Bicicleta', '🚲'], ['a_pie', 'A pie', '🚶'], ['maquinaria', 'Maquinaria agrícola', '🚜'], ['otro', 'Otro', '❔']];
 const TIPO = {}; TIPOS.forEach(t => TIPO[t[0]] = { txt: t[1], ico: t[2] });
@@ -953,7 +953,7 @@ const BL = {
     '<div class="row"><label class="f"><span>Nº de cédula</span><input type="text" id="f-ci" inputmode="numeric" data-i="f" data-k="conductor_ci" maxlength="20" autocomplete="off" value="' + h(F.conductor_ci) + '"></label><label class="f" style="flex:2 1 200px"><span>Nombre y apellido</span><input type="text" id="f-nombre" data-i="f" data-k="conductor_nombre" maxlength="120" autocomplete="off" autocapitalize="words" value="' + h(F.conductor_nombre) + '"></label></div>' +
     '<label class="check"><input type="checkbox" data-a="f-sindoc"' + (F.sin_documento ? ' checked' : '') + '> No presentó documento</label></div>',
   acomp: () => '<div id="blk-acomp">' + (restricto() && F.otras > 0 ? docsHtml('f', F.otras, 'Alta seguridad: cédula de cada acompañante', i => 'Acompañante ' + (i + 1)) : '') + '</div>',
-  personas: () => '<div id="blk-personas" class="stack tight"><span class="lbl">Otras personas, además del conductor</span><div class="stepper"><button type="button" data-a="f-menos" aria-label="Una persona menos">−</button><span class="n" aria-live="polite">' + F.otras + '</span><button type="button" data-a="f-mas" aria-label="Una persona más">+</button><span class="muted">Total: <b>' + (F.otras + 1) + '</b> ' + (F.otras ? 'personas' : 'persona') + '</span></div>' +
+  personas: () => '<div id="blk-personas" class="stack tight"><span class="lbl">' + lblTotal(F.tipo, 'entran') + '</span><div class="stepper"><button type="button" data-a="f-menos" aria-label="Una persona menos">−</button><span class="n" aria-live="polite">' + (F.otras + 1) + '</span><button type="button" data-a="f-mas" aria-label="Una persona más">+</button><span class="muted">' + ayudaTotal(F.tipo) + '</span></div>' +
     (F.iaPers !== null && F.iaPers !== undefined && F.iaPers !== F.otras + 1 ? '<p class="hint">En la foto se ' + (F.iaPers === 1 ? 've 1 persona' : 'ven ' + F.iaPers + ' personas') + ': cuente bien.</p>' : '') + '</div>',
   carga: () => '<div id="blk-carga" class="stack tight"><span class="lbl">¿Lleva carga?</span><div class="chips"><button type="button" class="chip' + (F.carga === false ? ' on' : '') + '" aria-pressed="' + (F.carga === false) + '" data-a="f-carga" data-v="no">Sin carga</button><button type="button" class="chip' + (F.carga === true ? ' on' : '') + '" aria-pressed="' + (F.carga === true) + '" data-a="f-carga" data-v="si">📦 Con carga</button></div>' +
     (F.carga === true ? '<label class="f"><span>Qué lleva</span><input type="text" data-i="f" data-k="carga_detalle" maxlength="200" value="' + h(F.carga_detalle) + '"></label>' : '') + (F.carga === true || baulObligatorio(F) ? fotoCargaHtml() : '') + '</div>'
@@ -961,6 +961,9 @@ const BL = {
 /* Alta seguridad: el baúl abierto (o la carga) se fotografía siempre a la entrada y a la salida. A pie, en bicicleta, en moto o en una máquina no hay baúl. */
 /* Foto del baúl (chave del administrador): solo autos y camionetas, menos los directores. */
 const tieneBaul = t => t === 'auto' || t === 'camioneta';
+/* Personas: siempre el TOTAL, contando al conductor (antes se pedían «otras personas» y confundía). */
+const lblTotal = (t, verbo) => t === 'a_pie' ? 'Total de personas que ' + verbo : 'Total de personas en el vehículo, contando al conductor';
+const ayudaTotal = t => t === 'a_pie' ? 'todas las que pasan juntas' : 'conductor + acompañantes';
 const pideBaul = t => baulOn() && tieneBaul(t);
 const baulObligatorio = f => pideBaul(f.tipo);
 const fotoCargaHtml = () => baulObligatorio(F) ? BL.foto('carga', 'Foto del baúl abierto o de la carga', 'Obligatoria. Con el baúl (o la caja) abierto, o la carga tal como entra.') : BL.foto('carga', 'Foto de la carga (opcional)', 'Sirve para comparar a la salida.');
@@ -1127,7 +1130,7 @@ function cisEntrada(m) { let ac = []; try { ac = JSON.parse(m.acompanantes || '[
 const bloqueSalida = () => {
   const m = movPorId(S.id); const n = S.personas; const dif = m && n !== null && m.personas && String(n) !== String(m.personas) && m.periodico !== 'si';
   const todos = m && (excedido(m) || restricto()); const ce = m ? cisEntrada(m) : { cis: [], completa: false }; const limpio = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  return '<div id="blk-sal" class="stack"><span class="lbl">¿Cuántas personas salen?</span><div class="stepper"><button type="button" data-a="s-menos" aria-label="Una persona menos">−</button><span class="n" aria-live="polite">' + (n === null ? '?' : n) + '</span><button type="button" data-a="s-mas" aria-label="Una persona más">+</button><span class="muted">' + (m && m.personas ? 'Entraron <b>' + h(m.personas) + '</b>' : '') + '</span></div>' +
+  return '<div id="blk-sal" class="stack"><span class="lbl">' + lblTotal(m && m.tipo, 'salen') + '</span><div class="stepper"><button type="button" data-a="s-menos" aria-label="Una persona menos">−</button><span class="n" aria-live="polite">' + (n === null ? '?' : n) + '</span><button type="button" data-a="s-mas" aria-label="Una persona más">+</button><span class="muted">' + (m && m.personas ? 'Entraron <b>' + h(m.personas) + '</b>' : '') + '</span></div>' +
     (dif ? '<div class="card bad"><div class="aviso"><span><b>Entraron ' + h(m.personas) + ' y salen ' + n + '.</b> Verifique los documentos de todos, pida abrir el baúl y anote qué pasó.</span></div></div>' : '') +
     (todos ? (n ? docsHtml('s', n, 'Cédula de cada persona que sale', i => 'Persona ' + (i + 1), d => { const c = limpio(d.ci); return !c ? '' : ce.cis.indexOf(c) >= 0 ? '<span class="tag ok">Figura en la entrada</span>' : ce.completa ? '<span class="tag bad">No figura entre los que entraron</span>' : ''; }) : '<p class="hint">Cuente las personas: se pide la foto de la cédula de cada una.</p>') : '') + '</div>';
 };
@@ -1161,7 +1164,7 @@ ACC['s-periodico'] = () => { const m = S && movPorId(S.id); if (!m) return volve
 ACC['s-es-entrada'] = () => { const m = S && movPorId(S.id); if (!m) return volver(); S = null; irEntrada(m.chapa, { reemplazar: true }); };
 ACC['s-registrar'] = async el => {
   const m = movPorId(S.id); if (!m) return volver(); const x = S, faltan = []; const exc = excedido(m), todos = exc || restricto();
-  if (x.personas === null) faltan.push('contar cuántas personas salen');
+  if (x.personas === null) faltan.push('el total de personas en el vehículo');
   if (todos && x.personas > 0 && docsLeyendo('s', x.personas)) { toast('Espere un momento: se está leyendo la cédula'); return; }
   if (todos && x.personas > 0 && docsFaltan('s', x.personas)) faltan.push('la foto de la cédula de cada persona que sale (o marcar que no presentó documento)');
   if (exc && !x.fx.frente) faltan.push('la foto del frente del vehículo');
@@ -1180,7 +1183,7 @@ ACC['s-registrar'] = async el => {
   if (!navigator.onLine) lineas.push('<span class="tag warn">Sin señal: se envía al volver la conexión</span>');
   S = null; reemplazar('ok', { tipo: 'salida', chapa: m.chapa, lineas: lineas, avisos: avisos, cuidado: avisos.length > 0 });
 };
-const bloqueSS = () => '<div id="blk-ss" class="stack tight"><span class="lbl">¿Cuántas personas salen?</span><div class="stepper"><button type="button" data-a="ss-menos" aria-label="Una persona menos">−</button><span class="n" aria-live="polite">' + (SS.personas === null ? '?' : SS.personas) + '</span><button type="button" data-a="ss-mas" aria-label="Una persona más">+</button></div>' + (restricto() && SS.personas > 0 ? docsHtml('ss', SS.personas, 'Alta seguridad: cédula de cada persona que sale', i => 'Persona ' + (i + 1)) : '') + '</div>';
+const bloqueSS = () => '<div id="blk-ss" class="stack tight"><span class="lbl">' + lblTotal(SS.tipo, 'salen') + '</span><div class="stepper"><button type="button" data-a="ss-menos" aria-label="Una persona menos">−</button><span class="n" aria-live="polite">' + (SS.personas === null ? '?' : SS.personas) + '</span><button type="button" data-a="ss-mas" aria-label="Una persona más">+</button></div>' + (restricto() && SS.personas > 0 ? docsHtml('ss', SS.personas, 'Alta seguridad: cédula de cada persona que sale', i => 'Persona ' + (i + 1)) : '') + '</div>';
 const bloqueSSFoto = () => { const f = SS.foto; return '<div id="blk-ss-foto" class="stack tight"><span class="lbl">Foto de frente, con las personas' + (enFase() ? ' (opcional)' : '') + '</span><div class="foto"><div class="img" role="button" tabindex="0" aria-label="' + (f ? 'Ver la foto' : 'Sacar la foto') + '" data-a="' + (f ? 'ver-foto' : 'ss-foto') + '"' + (f ? ' data-src="' + h(f.data) + '" style="background-image:url(' + h(f.data) + ')"' : '') + '>' + (f ? '' : '📷') + '</div><div class="info stack tight"><button type="button" class="btn ' + (f ? '' : 'primary') + '" data-a="ss-foto">📷 ' + (f ? 'Repetir la foto' : 'Sacar la foto') + '</button><span class="hint">' + (f ? 'Foto guardada.' : 'Es el único registro de quién salió: que se vean la chapa y las personas.') + '</span></div></div></div>'; };
 VISTAS.salidasin = {
   html: a => {
@@ -1211,7 +1214,7 @@ ACC['ss-foto'] = async () => {
 };
 ACC['ss-registrar'] = async el => {
   const x = SS, fase = enFase(), faltan = [];
-  if (x.personas === null) faltan.push('cuántas personas salen');
+  if (x.personas === null) faltan.push('el total de personas en el vehículo');
   if (!fase && !x.foto) faltan.push('la foto de frente, con las personas');
   if (!fase && !x.obs.trim()) faltan.push('qué explicó (por dónde y cuándo entró)');
   if (!x.chapa && !x.obs.trim() && !x.nombre.trim()) faltan.push('quién es o una observación para reconocerlo');
