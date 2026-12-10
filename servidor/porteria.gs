@@ -42,7 +42,7 @@
  * Actualización: pegar el archivo nuevo, guardar, ejecutar "instalar" (agrega hojas y columnas nuevas sin tocar los
  *   datos) y Implementar › Administrar implementaciones › lápiz › Versión "Nueva versión" › Implementar.
  */
-const VERSION = '1.9.0';
+const VERSION = '1.10.0';
 const CONFIG = {
   FOLDER_ID: '',           // vacío = se crea sola la carpeta CARPETA_NOMBRE en "Mi unidad" (el id queda en Propiedades)
   CARPETA_NOMBRE: 'Portería Arroyito-Azotey (base de datos)',
@@ -65,7 +65,7 @@ const COLS_MOV = ['id', 'estado', 'periodico', 'fecha', 'entrada_en', 'chapa', '
   'otras_personas', 'personas', 'carga', 'carga_detalle', 'entrada_ms', 'entrada_por', 'entrada_por_id', 'entrada_hora_tel', 'entrada_recibida_en',
   'foto_vehiculo', 'foto_ci', 'foto_carga', 'salida_en', 'salida_ms', 'salida_por', 'salida_por_id', 'personas_salida', 'salida_obs', 'revisado',
   'foto_salida', 'minutos', 'alerta_paso_en', 'anulado_por', 'anulado_motivo', 'actualizado_en', 'app_version', 'reingreso', 'foto_mini',
-  'acompanantes', 'docs_salida', 'foto_baul', 'limite_min', 'protocolo', 'chapa_pais'];
+  'acompanantes', 'docs_salida', 'foto_baul', 'limite_min', 'protocolo', 'chapa_pais', 'chapa_corregida'];
 const LIVIANAS = 14;
 const CAB = {
   usuarios: ['id', 'nombre', 'rol', 'telefono', 'idioma', 'estancias', 'avisos', 'porton', 'token', 'token_hash', 'token_pista', 'activo', 'nota', 'creado_en', 'creado_por', 'ultimo_acceso'],
@@ -116,6 +116,7 @@ function despachar_(b) {
     case 'salida': return salida_(u, b);
     case 'paso_periodico': return pasoPeriodico_(u, b);
     case 'periodico_corregir': return periodicoCorregir_(u, b);
+    case 'chapa_corregir': return chapaCorregir_(u, b);
     case 'vehiculo': return vehiculo_(u, b);
     case 'historial': return historial_(u, b);
     case 'mov': return movUno_(u, b);
@@ -613,6 +614,32 @@ function historial_(u, b) {
   let filas = []; Object.keys(porHoja).forEach(hn => { filas = filas.concat(leerFilas_(hn, porHoja[hn]).map(movPub_)); });
   filas.sort((a, b2) => (b2.entrada_ms || b2.salida_ms) - (a.entrada_ms || a.salida_ms));
   return { ok: true, filas: filas, total: total, mas: total > saltar + hallados.length, hora: Date.now() };
+}
+function chapaCorregir_(u, b) {
+  // El portero o el administrador corrigen la chapa mal anotada de un registro. Queda la chapa anterior, quién y cuándo.
+  exigir_(u.rol === 'portero' || esAdmin_(u), 'Solo el portero o el administrador pueden corregir la chapa');
+  const nueva = normChapa_(b.chapa); exigir_(nueva.length >= 3, 'Escriba la chapa correcta');
+  return conCandado_(() => {
+    const id = String(b.id || ''); let v = vivoPorId_(id), hoja = '', f = v;
+    if (!v) { const r = buscarMov_(id); exigir_(r && r.fila, 'registro desconocido'); f = r.fila; hoja = r.hoja; }
+    exigir_(f.estado !== 'anulado', 'El registro está anulado');
+    const vieja = String(f.chapa || '');
+    if (vieja === nueva) return Object.assign(estado_(u, b, true), { mov_id: id });
+    if (f.estado === 'adentro') { const otro = abiertoPorChapa_(nueva); exigir_(!otro || otro.id === id, 'La chapa ' + fmtChapa_(nueva) + ' ya figura adentro en otro registro'); }
+    const pais = /^[A-Z]{2}$/.test(String(b.pais || '')) ? String(b.pais) : '';
+    const nota = (vieja ? fmtChapa_(vieja) : 'sin chapa') + ' → ' + fmtChapa_(nueva) + ' · ' + u.nombre + ' · ' + iso_(Date.now()) + (txt_(b.motivo, 120) ? ' · ' + txt_(b.motivo, 120) : '');
+    f.chapa = nueva; f.chapa_pais = pais; f.sin_chapa = ''; f.chapa_corregida = f.chapa_corregida ? f.chapa_corregida + ' | ' + nota : nota;
+    if (v) guardarMov_(v); else { f.actualizado_en = iso_(Date.now()); escribir_(hoja, f); }
+    // Índice de vehículos: la visita pasa a la chapa correcta; la chapa equivocada deja de figurar como conocida si era su única visita.
+    const t = leer_('vehiculos'), ahora = String(Date.now());
+    const ant = vieja ? t.filas.filter(x => x.chapa === vieja)[0] : null;
+    if (ant) { const n = Math.max(0, ent_(ant.visitas, 0) - 1); ant.visitas = String(n); if (!n) ant.ultimo_sentido = ''; ant.actualizado_ms = ahora; escribir_('vehiculos', ant); }
+    const ix = t.filas.filter(x => x.chapa === nueva)[0];
+    if (ix && (Number(ix.ultima_ms) || 0) > (Number(f.entrada_ms) || 0)) { ix.visitas = String(ent_(ix.visitas, 0) + 1); ix.actualizado_ms = ahora; escribir_('vehiculos', ix); }
+    else if (f.entrada_ms) indiceVehiculo_(f, f.estado === 'adentro' ? 'entrada' : 'salida');
+    subirRev_(); log_(u, 'chapa_corregir', id, nota, b.appv);
+    return Object.assign(estado_(u, b, true), { mov_id: id });
+  });
 }
 function movUno_(u, b) {
   const id = String(b.id || ''); exigir_(idValido_(id), 'registro desconocido');

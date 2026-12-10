@@ -48,8 +48,27 @@ function sugerencias(c) {
   out += avisoVencida(c);
   const hay = adentro().filter(m => m.chapa && m.chapa.indexOf(c) >= 0).slice(0, 5);
   if (hay.length) out += '<h3>Está adentro: tocar para registrar la salida</h3>' + hay.map(m => tarjetaMov(m, { accion: 'abrir-salida' })).join('');
+  // Chapa mal anotada a la entrada: si lo escrito no figura adentro pero hay una casi igual (un carácter distinto), se ofrece corregirla y registrar la salida.
+  if (c.length >= 5 && !hay.some(m => m.chapa === c) && !(lista && lista.tipo === 'periodico')) {
+    const par = adentro().filter(m => m.chapa && m.periodico !== 'si' && casiIgual(m.chapa, c)).slice(0, 3);
+    if (par.length) out += '<h3>¿Se anotó mal a la entrada? Casi igual adentro</h3>' + par.map(m => tarjetaMov(m, { accion: 'salida-parecida' })).join('');
+  }
   return out;
 }
+/** Dos chapas que difieren en un solo carácter (cambiado, de más, de menos o dos vecinos invertidos). */
+function casiIgual(a, b) {
+  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+  if (a.length === b.length) { const d = []; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) d.push(i); return d.length === 1 || (d.length === 2 && d[1] === d[0] + 1 && a[d[0]] === b[d[1]] && a[d[1]] === b[d[0]]); }
+  const [l, c] = a.length > b.length ? [a, b] : [b, a]; for (let i = 0; i < l.length; i++) if (l.slice(0, i) + l.slice(i + 1) === c) return true; return false;
+}
+ACC['salida-parecida'] = el => {
+  const m = movPorId(el.dataset.id), c = normChapa(($('#pc') || {}).value); if (!m || c.length < 3) return;
+  confirmar('Entró anotado como ' + fmtChapa(m.chapa) + ' a las ' + fmtHora(m.entrada_ms) + '. ¿Es el mismo vehículo? Se corrige la chapa a ' + fmtChapa(c) + ' y se registra la salida.', 'Corregir y registrar la salida').then(async ok => {
+    if (!ok) return; const ip = infoChapa(c);
+    try { const r = await pedir({ accion: 'chapa_corregir', id: m.id, chapa: c, pais: ip ? ip.pais : '', motivo: 'corregida a la salida' }); aplicarEstado(r); toast('Chapa corregida: ' + fmtChapa(c)); ir('salida', { id: m.id }); }
+    catch (e) { toast('No se pudo corregir: ' + e.message + '. Sin conexión, registre la salida del registro anotado y corrija la chapa después.'); }
+  });
+};
 const ultimosPorton = () => { const p = porton(); const f = vivo().filter(m => m.entrada_porton === p || m.salida_porton === p).sort((a, b) => Math.max(b.entrada_ms || 0, b.salida_ms || 0) - Math.max(a.entrada_ms || 0, a.salida_ms || 0)).slice(0, 6); return f.length ? f.map(m => tarjetaMov(m)).join('') : '<p class="hint">Todavía no hay movimientos en las últimas 24 horas.</p>'; };
 VISTAS.porton = {
   html: () => {
@@ -85,7 +104,7 @@ function recordarConocido(mov) { if (!mov.chapa) return; conocidos[mov.chapa] = 
   const ks = Object.keys(conocidos); if (ks.length > 250) ks.sort((a, b) => conocidos[a].t - conocidos[b].t).slice(0, ks.length - 200).forEach(k => delete conocidos[k]); ls.set('por.conocidos', conocidos); }
 function conocido(c) {
   const x = VEH_IX[c], l = conocidos[c]; let ant = null, hist = null;
-  if (x) { hist = { visitas: x.n, ultima_entrada: x.ue, ultimo_destino: x.de, ultimo_motivo: x.m, ultimo_conductor: x.cn, ultima_ci: x.ci, ultimo_tipo: x.t, ultima_descripcion: x.d };
+  if (x && x.n > 0) { hist = { visitas: x.n, ultima_entrada: x.ue, ultimo_destino: x.de, ultimo_motivo: x.m, ultimo_conductor: x.cn, ultima_ci: x.ci, ultimo_tipo: x.t, ultima_descripcion: x.d };
     if (x.m !== 'Periódico') ant = { chapa: c, tipo: x.t, descripcion: x.d, destino: x.de, motivo: x.m, motivo_detalle: x.md, conductor_nombre: x.cn, conductor_ci: x.ci, otras_personas: x.o, carga: x.ca, carga_detalle: x.cd, foto_ci: x.fc, foto_mini: x.fm, foto_vehiculo: x.fv, entrada_ms: x.e }; }
   if (l && (!ant || l.entrada_ms > (ant.entrada_ms || 0))) ant = l;
   if (!hist && D.ultSync) hist = { visitas: 0 };
@@ -413,6 +432,7 @@ function fichaMov(m, conFotos) {
   if (m.limite_min) filas.push(['Tiempo límite', fmtMin(Number(m.limite_min)) + (m.protocolo ? ' · protocolo de salida ' + h(m.protocolo) : '')]);
   if (m.revisado) filas.push(['Revisado', h(String(m.revisado).split(',').map(x => x === 'baul' ? 'baúl o carga' : x).join(', '))]);
   if (m.salida_obs) filas.push(['Observación', h(m.salida_obs)]);
+  if (m.chapa_corregida) filas.push(['Chapa corregida', h(String(m.chapa_corregida).split(' | ').map(x => x.split(' · ').filter((p, i) => i !== 2).join(' · ')).join('; '))]);
   if (m.estado === 'anulado') filas.push(['Anulado', h(m.anulado_por || '') + (m.anulado_motivo ? ': ' + h(m.anulado_motivo) : '')]);
   let fotos = '';
   if (conFotos) { const mf = Object.assign({}, m); ac.forEach((d, i) => { if (d.foto) mf['_a' + i] = d.foto; }); ds.forEach((d, i) => { if (d.foto) mf['_s' + i] = d.foto; });

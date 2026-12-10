@@ -184,7 +184,7 @@ async function api(body, opc) {
   finally { clearTimeout(to); }
 }
 /* Para las pantallas de consulta: devuelve la respuesta o lanza el error con el texto del servidor. */
-const PIDE_IDENTIDAD = { anular: 'Anular el registro', cerrar: 'Cerrar sin salida', periodico_corregir: 'Corregir el paso', usuario_guardar: 'Guardar el usuario', chapa_guardar: 'Guardar la chapa', chapa_borrar: 'Quitar la chapa', param_guardar: 'Cambiar la configuración' };
+const PIDE_IDENTIDAD = { anular: 'Anular el registro', cerrar: 'Cerrar sin salida', periodico_corregir: 'Corregir el paso', chapa_corregir: 'Corregir la chapa', usuario_guardar: 'Guardar el usuario', chapa_guardar: 'Guardar la chapa', chapa_borrar: 'Quitar la chapa', param_guardar: 'Cambiar la configuración' };
 async function pedir(body, opc) { if (body && PIDE_IDENTIDAD[body.accion] && !(await identidad(PIDE_IDENTIDAD[body.accion]))) throw new Error('No se confirmó: no se guardó nada'); const r = await api(body, opc); if (!r || !r.ok) throw new Error((r && r.error) || 'el servidor no respondió'); return r; }
 function aplicarEstado(r) {
   if (!r || !r.ok) return;

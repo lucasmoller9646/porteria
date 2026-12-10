@@ -167,6 +167,21 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
   await B.page.click('nav [data-tab="adentro"]'); await B.page.waitForSelector('.mov .placa'); assert((await B.page.locator('.mov .bandera').count()) >= 1, 'las tarjetas llevan la bandera'); await B.page.click('nav [data-tab="porton"]'); await B.page.waitForSelector('#pc');
   paso('país de la chapa: Paraguay, Argentina y Brasil reconocidos; formato desconocido con ✕');
 
+  /* --- chapa mal anotada: a la salida se ofrece la casi igual; el portero también la corrige desde la ficha --- */
+  { const ahoraMs = E.reloj.ahora(); const re = E.post({ accion: 'entrada', token: P2, mov: { id: 'mceu272prueba01', tipo: 'auto', chapa: 'CEU272', destino: 'Itavera', motivo: 'Visita', conductor_nombre: 'Nelson Prueba', conductor_ci: '6155899', otras_personas: 0, porton: 'Azotey', hora_tel_ms: ahoraMs, enviado_ms: ahoraMs } }); assert(re.ok, JSON.stringify(re).slice(0, 200)); }
+  await sync(B.page); await B.page.fill('#pc', 'CEU 273'); await B.page.waitForSelector('#pb-sug [data-a="salida-parecida"]'); assert(/Casi igual adentro/.test(await B.page.textContent('#pb-sug'))); await cap(B.page, '17e_chapa_parecida');
+  await B.page.click('#pb-sug [data-a="salida-parecida"]'); await B.page.waitForSelector('.modal [data-a="conf"][data-v="1"]'); assert(/CEU 272/.test(await B.page.textContent('.modal'))); await B.page.click('.modal [data-a="conf"][data-v="1"]');
+  await B.page.waitForSelector('[data-a="s-registrar"]'); assert.strictEqual(E.tabla('vivo').filter(x => x.id === 'mceu272prueba01')[0].chapa, 'CEU273', 'la chapa quedó corregida'); assert(/CEU 273/.test(await B.page.textContent('#vista')));
+  await B.page.click('#cab-volver'); if (await B.page.locator('.modal [data-a="conf"][data-v="1"]').count()) await B.page.click('.modal [data-a="conf"][data-v="1"]'); await B.page.waitForSelector('#pc');
+  await B.page.click('nav [data-tab="adentro"]'); await B.page.click('.mov[data-id="mceu272prueba01"]'); await B.page.waitForSelector('[data-a="corregir-chapa"]');
+  await B.page.click('[data-a="corregir-chapa"]'); await B.page.waitForSelector('#cc-chapa'); await B.page.fill('#cc-chapa', 'ceu 274'); await B.page.waitForFunction(() => /Paraguay/.test(document.querySelector('#cc-pais').textContent)); await cap(B.page, '17f_corregir_chapa');
+  await B.page.fill('#cc-mot', 'error de tipeo'); await B.page.click('.modal button[type=submit]'); await B.page.waitForFunction(() => !document.querySelector('.modal #cc-chapa'));
+  const vc = E.tabla('vivo').filter(x => x.id === 'mceu272prueba01')[0]; assert.strictEqual(vc.chapa, 'CEU274'); assert(/CEU 273 → CEU 274 · Portero Arroyito · .+ · error de tipeo/.test(vc.chapa_corregida), vc.chapa_corregida);
+  await B.page.waitForFunction(() => /CEU 274/.test(document.querySelector('#vista').textContent) && /Chapa corregida/.test(document.querySelector('#vista').textContent));
+  assert(E.post({ accion: 'anular', token: ADMIN, id: 'mceu272prueba01', motivo: 'prueba' }).ok); await sync(B.page);
+  await B.page.click('nav [data-tab="porton"]'); await B.page.waitForSelector('#pc');
+  paso('chapa mal anotada: a la salida el app ofrece la casi igual que está adentro; el portero la corrige desde la ficha y queda quién y cuándo');
+
   /* --- sin chapa: primero entra o sale, después qué es; botón de volver en la cabecera --- */
   assert.strictEqual(await B.page.evaluate(() => getComputedStyle(document.querySelector('#cab')).position), 'fixed', 'la cabecera queda fija'); assert(/user-scalable=no/.test(await B.page.getAttribute('meta[name=viewport]', 'content')) && /maximum-scale=1/.test(await B.page.getAttribute('meta[name=viewport]', 'content')), 'escala fija');
   assert.strictEqual(await B.page.locator('#cab-volver:visible').count(), 0, 'en el inicio no hay a dónde volver');

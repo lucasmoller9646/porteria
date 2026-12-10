@@ -322,6 +322,23 @@ paso('token visible en la hoja; periódicos con vehículo y foto del baúl a la 
   assert.strictEqual(E.tabla('usuarios').filter(x => x.id === fu.id)[0].avisos, 'no', 'sin ninguno marcado no recibe nada'); }
 paso('avisos por tipo: cada usuario elige ingresos, salidas, de paso, tiempo límite y otras novedades');
 
+/* chapa mal anotada: el portero o el administrador la corrigen */
+{ const mc = mov({ chapa: 'CEU 272', destino: 'Itavera', motivo: 'Visita' }); r = E.post({ accion: 'entrada', token: P2, mov: mc, fotos: { vehiculo: JPG } }); assert(r.ok);
+  const id = E.tabla('vivo').filter(x => x.chapa === 'CEU272' && x.estado === 'adentro')[0].id;
+  assert(!E.post({ accion: 'chapa_corregir', token: VY, id: id, chapa: 'CEU273' }).ok, 'el visualizador no corrige');
+  assert(!E.post({ accion: 'chapa_corregir', token: P2, id: id, chapa: 'C' }).ok, 'chapa demasiado corta');
+  r = E.post({ accion: 'chapa_corregir', token: P2, id: id, chapa: 'ceu-273', pais: 'PY', motivo: 'se leyó mal' }); assert(r.ok && r.mov_id === id, JSON.stringify(r).slice(0, 200));
+  const v = E.tabla('vivo').filter(x => x.id === id)[0]; assert.strictEqual(v.chapa, 'CEU273'); assert.strictEqual(v.chapa_pais, 'PY'); assert(/^CEU 272 → CEU 273 · .+ · se leyó mal$/.test(v.chapa_corregida), v.chapa_corregida);
+  const hs = E.tabla('movimientos_' + v.entrada_en.slice(0, 4)); const hm = hs.filter(x => x.id === id)[0]; assert(hm && hm.chapa === 'CEU273', 'también en el historial');
+  const ix = E.tabla('vehiculos'); assert.strictEqual(ix.filter(x => x.chapa === 'CEU272')[0].visitas, '0', 'la chapa equivocada deja de contar la visita'); assert.strictEqual(ix.filter(x => x.chapa === 'CEU273')[0].visitas, '1', 'la visita pasa a la correcta');
+  const sy = E.post({ accion: 'sync', token: P1, vd: 0 }); assert(sy.vivo.some(x => x.id === id && x.chapa === 'CEU273'), 'los teléfonos ven la chapa corregida'); assert(sy.veh.some(x => x.c === 'CEU272' && x.n === 0));
+  const m2 = mov({ chapa: 'CEU 999', destino: 'Ypoti', motivo: 'Visita' }); assert(E.post({ accion: 'entrada', token: P2, mov: m2, fotos: { vehiculo: JPG } }).ok);
+  const id2 = E.tabla('vivo').filter(x => x.chapa === 'CEU999' && x.estado === 'adentro')[0].id;
+  assert(/ya figura adentro/.test(E.post({ accion: 'chapa_corregir', token: ADMIN, id: id2, chapa: 'CEU273' }).error || ''), 'no puede quedar dos veces adentro la misma chapa');
+  r = E.post({ accion: 'chapa_corregir', token: ADMIN, id: id2, chapa: 'CEU998' }); assert(r.ok, 'el administrador también corrige');
+}
+paso('chapa mal anotada: el portero y el administrador la corrigen; queda la anterior, quién y cuándo');
+
 /* token nuevo y baja */
 const uY = E.post({ accion: 'usuarios_lista', token: ADMIN }).usuarios.filter(u => u.nombre === 'Director Ypoti')[0];
 r = E.post({ accion: 'usuario_guardar', token: ADMIN, usuario: Object.assign({}, uY), nuevo_token: true }); assert(r.ok && r.token && r.token !== VY); assert(E.post({ accion: 'sync', token: VY }).sesion_invalida, 'el token viejo deja de valer'); assert(E.post({ accion: 'sync', token: r.token }).ok);

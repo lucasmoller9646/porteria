@@ -50,6 +50,7 @@ VISTAS.detalle = {
       (av.length ? '<div class="card bad stack tight">' + av.map(x => '<div class="aviso">' + x + '</div>').join('') + '</div>' : '') + fichaMov(m, true) +
       (m._pend ? '<div class="card warn">Este registro todavía no se pudo enviar al servidor.</div>' : '') +
       (esPortero() && m.estado === 'adentro' ? '<button type="button" class="btn primary big" data-a="abrir-salida" data-id="' + h(m.id) + '">Registrar la salida</button>' : '') +
+      ((esAdmin() || esPortero()) && !m._pend && m.estado !== 'anulado' ? '<button type="button" class="btn" data-a="corregir-chapa" data-id="' + h(m.id) + '">' + (m.chapa ? 'Corregir la chapa' : 'Anotar la chapa') + '</button>' : '') +
       (m.chapa ? '<button type="button" class="btn" data-a="ver-vehiculo" data-chapa="' + h(m.chapa) + '">Todas las visitas de ' + h(fmtChapa(m.chapa)) + '</button>' : '') +
       (esAdmin() && !m._pend && m.estado !== 'anulado' ? '<div class="row nw">' + (m.estado === 'adentro' ? '<button type="button" class="btn" data-a="adm-cerrar" data-id="' + h(m.id) + '">Cerrar sin salida</button>' : '') + '<button type="button" class="btn danger" data-a="adm-anular" data-id="' + h(m.id) + '">Anular el registro</button></div>' : '') + '</div>';
   },
@@ -62,6 +63,27 @@ function pedirMotivo(tituloTxt, ayuda, boton, hacer) {
   ACC['motivo-ok'] = async () => { const t = $('#mot', m).value.trim(); if (!t) return; const b = $('button[type=submit]', m); b.disabled = true; try { await hacer(t); cerrarModal(); } catch (e) { toast(e.message); b.disabled = false; } };
   $('#mot', m).focus();
 }
+/* Chapa mal anotada: el portero o el administrador la corrigen; queda la anterior, quién y cuándo. */
+ACC['corregir-chapa'] = el => {
+  const id = el.dataset.id; const m0 = movPorId(id) || DET[id]; if (!m0) return;
+  const md = modal('<form class="stack" data-s="chapa-ok"><h2>' + (m0.chapa ? 'Corregir la chapa' : 'Anotar la chapa') + '</h2>' + (m0.chapa ? '<p class="hint">Anotada: <span class="placa">' + h(fmtChapa(m0.chapa)) + '</span></p>' : '') +
+    '<label class="f"><span>Chapa correcta</span><input type="text" id="cc-chapa" class="chapa" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" value="' + h(m0.chapa || '') + '"></label><div class="hint" id="cc-pais"></div>' +
+    '<label class="f"><span>Observación (opcional)</span><input type="text" id="cc-mot" maxlength="120" autocomplete="off" placeholder="Ej.: se leyó mal un número"></label>' +
+    '<p class="hint">Queda guardada la chapa anterior, quién la corrigió y cuándo.</p><div class="row nw"><button type="button" class="btn" data-a="cerrar-modal">Cancelar</button><button type="submit" class="btn primary">Guardar</button></div></form>');
+  const inp = $('#cc-chapa', md), pais = () => { const c = normChapa(inp.value); $('#cc-pais', md).innerHTML = lineaPais(c); };
+  inp.addEventListener('input', () => { const p = inp.selectionStart; inp.value = normChapa(inp.value); try { inp.setSelectionRange(p, p); } catch (e) {} pais(); });
+  pais(); inp.focus(); try { inp.select(); } catch (e) {}
+  ACC['chapa-ok'] = async () => {
+    const c = normChapa(inp.value); if (c.length < 3) return toast('Escriba la chapa correcta');
+    if (c === m0.chapa) return cerrarModal();
+    const b = $('button[type=submit]', md); b.disabled = true;
+    try {
+      const ip = infoChapa(c); const r = await pedir({ accion: 'chapa_corregir', id: id, chapa: c, pais: ip ? ip.pais : '', motivo: $('#cc-mot', md).value.trim() });
+      if (m0.chapa && conocidos[m0.chapa]) { conocidos[c] = Object.assign({}, conocidos[m0.chapa], { chapa: c }); delete conocidos[m0.chapa]; ls.set('por.conocidos', conocidos); }
+      aplicarEstado(r); if (DET[id]) { try { DET[id] = (await pedir({ accion: 'mov', id: id })).mov; } catch (e) { delete DET[id]; } } cerrarModal(); toast('Chapa corregida: ' + fmtChapa(c)); pintar(true);
+    } catch (e) { toast(e.message); b.disabled = false; }
+  };
+};
 ACC['adm-anular'] = el => pedirMotivo('Anular el registro', 'El registro deja de contar, pero queda guardado con quién lo anuló y por qué.', 'Anular', async t => { const r = await pedir({ accion: 'anular', id: el.dataset.id, motivo: t }); delete DET[el.dataset.id]; aplicarEstado(r); toast('Registro anulado'); volver(); });
 ACC['adm-cerrar'] = el => pedirMotivo('Cerrar sin salida', 'Para un vehículo que ya salió y al que no se le registró la salida. Queda marcado como cerrado por administración.', 'Cerrar', async t => { const r = await pedir({ accion: 'cerrar', id: el.dataset.id, motivo: t }); aplicarEstado(r); toast('Registro cerrado'); pintar(true); });
 
