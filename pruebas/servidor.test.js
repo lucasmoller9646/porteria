@@ -286,6 +286,10 @@ assert(r.ok, r.error); vL = E.tabla('movimientos_' + anio).filter(x => x.id === 
 const mM = mov({ chapa: 'LIM 121', destino: 'Itavera', motivo: 'Descarga de materia prima', otras_personas: 1, acompanantes: [{ nombre: 'Luis Vera', ci: '3000111', foto: '' }] }); E.post({ accion: 'entrada', token: P2, mov: mM, fotos: { vehiculo: JPG, doc1: JPG } });
 E.avanzar(95 * 60000); r = E.post({ accion: 'salida', token: P2, sal_id: id('s'), id: mM.id, personas_salida: 2, porton: 'Azotey', docs_salida: [{ ci: '4123456', foto: '' }, { ci: '9999999', sin: true }], fotos: { sdoc1: JPG } });
 vL = E.tabla('movimientos_' + anio).filter(x => x.id === mM.id)[0]; assert.strictEqual(vL.alertas, 'tiempo_excedido,protocolo_incompleto,sin_documento,documentos_no_coinciden'); assert.strictEqual(vL.protocolo, 'incompleto');
+// un camión vencido no tiene baúl: el protocolo se completa con el frente y las cédulas
+const mK = mov({ chapa: 'LIM 123', tipo: 'camion', destino: 'Itavera', motivo: 'Descarga de materia prima', otras_personas: 0, carga: 'no', carga_detalle: '' }); assert(E.post({ accion: 'entrada', token: P2, mov: mK, fotos: { vehiculo: JPG } }).ok);
+E.avanzar(200 * 60000); r = E.post({ accion: 'salida', token: P2, sal_id: id('s'), id: mK.id, personas_salida: 1, porton: 'Azotey', docs_salida: [{ nombre: 'Juan Carlos Pérez Gómez', ci: '4123456' }], fotos: { salida: JPG, sdoc1: JPG } });
+assert(r.ok, r.error); vL = E.tabla('movimientos_' + anio).filter(x => x.id === mK.id)[0]; assert.strictEqual(vL.protocolo, 'completo', 'sin baúl no se pide la foto del baúl'); assert(!/protocolo_incompleto/.test(vL.alertas));
 // dentro del límite no hay protocolo; Trabajo quedó sin límite
 const mN = mov({ chapa: 'LIM 122', motivo: 'Trabajo' }); E.post({ accion: 'entrada', token: P2, mov: mN, fotos: { vehiculo: JPG } }); E.avanzar(30 * 3600000); E.ejecutar('tic'); assert.strictEqual(E.tabla('vivo').filter(x => x.id === mN.id)[0].alertas, '');
 r = E.post({ accion: 'salida', token: P2, sal_id: id('s'), id: mN.id, personas_salida: 3, porton: 'Azotey' }); vL = E.tabla('movimientos_' + anio).filter(x => x.id === mN.id)[0]; assert(vL.alertas === '' && vL.protocolo === '');

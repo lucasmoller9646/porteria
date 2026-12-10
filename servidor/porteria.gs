@@ -26,7 +26,7 @@
  *      "en observación" (avisan al portero y a los directores).
  *   4. La IA lee la chapa en la foto del vehículo y los datos en la foto de la cédula; el portero verifica.
  *   5. Alertas: vehículo "de paso" que no sale en 40 minutos (parámetro), visita que supera el tiempo límite de su
- *      motivo (parámetro por motivo; a la salida exige el protocolo: cédula de todos, baúl o carga y frente),
+ *      motivo (parámetro por motivo; a la salida exige el protocolo: cédula de todos, frente y baúl si es auto o camioneta),
  *      personas que no coinciden en la salida, salida sin entrada, chapa en observación.
  *      Modo restricto (parámetro): cédula de todos los ocupantes, a la entrada y a la salida.
  *   6. WhatsApp (modelos fijos aprobados por la Meta): ingreso a una estancia → directores de esa estancia;
@@ -42,7 +42,7 @@
  * Actualización: pegar el archivo nuevo, guardar, ejecutar "instalar" (agrega hojas y columnas nuevas sin tocar los
  *   datos) y Implementar › Administrar implementaciones › lápiz › Versión "Nueva versión" › Implementar.
  */
-const VERSION = '1.10.0';
+const VERSION = '1.11.0';
 const CONFIG = {
   FOLDER_ID: '',           // vacío = se crea sola la carpeta CARPETA_NOMBRE en "Mi unidad" (el id queda en Propiedades)
   CARPETA_NOMBRE: 'Portería Arroyito-Azotey (base de datos)',
@@ -515,7 +515,7 @@ function salida_(u, b) {
     // Superó el tiempo límite (de paso o según el motivo): queda la alerta y se comprueba el protocolo de salida.
     const lim = limiteMov_(v, p); const excedido = lim > 0 && min > lim;
     if (excedido) { agregarAlerta_(v, v.destino === CONFIG.PASO ? 'paso_demora' : 'tiempo_excedido'); v.limite_min = String(lim);
-      const completo = v.foto_salida && v.foto_baul && ds.filter(d => d.foto || d.sin).length >= pers; v.protocolo = completo ? 'completo' : 'incompleto'; if (!completo) agregarAlerta_(v, 'protocolo_incompleto'); }
+      const completo = v.foto_salida && (v.foto_baul || !TIENE_BAUL_[v.tipo]) && ds.filter(d => d.foto || d.sin).length >= pers; v.protocolo = completo ? 'completo' : 'incompleto'; if (!completo) agregarAlerta_(v, 'protocolo_incompleto'); }
     if (ds.some(d => d.sin)) agregarAlerta_(v, 'sin_documento');
     // Con la lista completa de quienes entraron, una cédula que sale y no figura en la entrada queda marcada.
     { let ent = []; try { ent = JSON.parse(v.acompanantes || '[]'); } catch (e) {} const cis = ent.map(d => d.ci).concat([v.conductor_ci]).filter(Boolean);
@@ -615,6 +615,7 @@ function historial_(u, b) {
   filas.sort((a, b2) => (b2.entrada_ms || b2.salida_ms) - (a.entrada_ms || a.salida_ms));
   return { ok: true, filas: filas, total: total, mas: total > saltar + hallados.length, hora: Date.now() };
 }
+const TIENE_BAUL_ = { auto: 1, camioneta: 1 }; // la foto del baúl se pide solo en auto o camioneta
 function chapaCorregir_(u, b) {
   // El portero o el administrador corrigen la chapa mal anotada de un registro. Queda la chapa anterior, quién y cuándo.
   exigir_(u.rol === 'portero' || esAdmin_(u), 'Solo el portero o el administrador pueden corregir la chapa');
