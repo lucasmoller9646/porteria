@@ -6,7 +6,7 @@ const TIPOS = [['camioneta', 'Camioneta', '🛻'], ['auto', 'Auto', '🚗'], ['c
 const TIPO = {}; TIPOS.forEach(t => TIPO[t[0]] = { txt: t[1], ico: t[2] });
 const MOTIVOS = () => (D.config.motivos && D.config.motivos.length ? D.config.motivos : ['Trabajo', 'Proveedor o servicio', 'Descarga de materia prima', 'Entrega o retiro de carga', 'Visita', 'Paseo o conocer', 'Vecino', 'Otro']);
 const ROL_TXT = { admin: 'Administrador', portero: 'Portero', visor: 'Visualizador' };
-const ALERTA_TXT = { paso_demora: 'De paso con demora', personas_no_coinciden: 'Personas no coinciden', salida_sin_entrada: 'Salida sin entrada', sin_salida: 'Sin salida registrada', entrada_repetida: 'Ya figuraba adentro', chapa_observada: 'Chapa en observación', sin_documento: 'Sin documento', tiempo_excedido: 'Tiempo límite superado', protocolo_incompleto: 'Protocolo de salida incompleto', documentos_no_coinciden: 'Cédulas que no entraron', cerrado_admin: 'Cerrado por administración' };
+const ALERTA_TXT = { foto_dudosa: 'Foto dudosa (IA)', paso_demora: 'De paso con demora', personas_no_coinciden: 'Personas no coinciden', salida_sin_entrada: 'Salida sin entrada', sin_salida: 'Sin salida registrada', entrada_repetida: 'Ya figuraba adentro', chapa_observada: 'Chapa en observación', sin_documento: 'Sin documento', tiempo_excedido: 'Tiempo límite superado', protocolo_incompleto: 'Protocolo de salida incompleto', documentos_no_coinciden: 'Cédulas que no entraron', cerrado_admin: 'Cerrado por administración' };
 
 /* ---------- utilidades ---------- */
 const $ = (s, r) => (r || document).querySelector(s);

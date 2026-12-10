@@ -289,6 +289,16 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
   await B.page.waitForFunction(() => window.__porteria.cola.length === 0); v = E.tabla('vivo').filter(x => x.chapa === 'IMP100')[0]; assert(v.alertas === '' && /fase de implementación/.test(v.motivo)); assert.strictEqual(E.tabla('whatsapp').filter(w => w.mov_id === v.id).length, 0); await B.page.click('[data-a="ok-listo"]');
   paso('fase de implementación: el administrador la enciende y la salida sin entrada se registra en verde, sin alerta ni aviso');
 
+  /* --- revisión de las fotos por la IA: el baúl cerrado se avisa; registrado igual, queda como foto dudosa --- */
+  { const fPrev = E.fetch; E.fetch = (u, o, reg) => { if (/anthropic/.test(u) && /BAÚL ABIERTO/.test(reg.cuerpo.messages[0].content[1].text)) return { code: 200, body: { content: [{ type: 'text', text: JSON.stringify({ foto_ok: false, problema: 'el baúl está cerrado', contenido: '' }) }] } }; return fPrev(u, o, reg); };
+    await B.page.fill('#pc', 'REV 900'); await B.page.click('[data-a="p-sale-sin"]'); await B.page.waitForSelector('[data-a="ss-tipo"][data-v="auto"]'); await B.page.click('[data-a="ss-tipo"][data-v="auto"]'); await B.page.click('[data-a="ss-mas"]');
+    await foto(B.page, '#slot-ss-baul button[data-a="s-foto"]'); await B.page.waitForSelector('#slot-ss-baul .rev'); assert(/el baúl está cerrado/.test(await B.page.textContent('#slot-ss-baul .rev'))); await cap(B.page, '26b_foto_dudosa');
+    await B.page.click('[data-a="ss-registrar"]'); await B.page.waitForSelector('.modal [data-a="conf"][data-v="0"]'); assert(/Registrar igual/.test(await B.page.textContent('.modal'))); await B.page.click('.modal [data-a="conf"][data-v="0"]'); await B.page.waitForSelector('[data-a="ss-registrar"]');
+    await B.page.click('[data-a="ss-registrar"]'); await B.page.waitForSelector('.modal [data-a="conf"][data-v="1"]'); await B.page.click('.modal [data-a="conf"][data-v="1"]'); await B.page.waitForSelector('.okscreen'); await B.page.waitForFunction(() => window.__porteria.cola.length === 0);
+    v = E.tabla('vivo').filter(x => x.chapa === 'REV900')[0]; assert(/foto_dudosa/.test(v.alertas) && /baúl o carga: el baúl está cerrado/.test(v.ia_revision), v.alertas + ' · ' + v.ia_revision);
+    await B.page.click('[data-a="ok-listo"]'); E.fetch = fPrev; }
+  paso('revisión de las fotos por la IA: avisa si el baúl no está abierto; si se registra igual queda marcada para revisar');
+
   /* --- código dado de baja: el teléfono vuelve al ingreso --- */
   const uP = E.post({ accion: 'usuarios_lista', token: ADMIN }).usuarios.filter(u => u.nombre === 'Portero Azotey')[0]; E.post({ accion: 'usuario_guardar', token: ADMIN, usuario: Object.assign({}, uP, { activo: false }) });
   await sync(C.page); await C.page.waitForSelector('#tok'); assert(/inválido o dado de baja/.test(await C.page.textContent('#ing-error'))); assert.strictEqual(await C.page.evaluate(() => localStorage.getItem('por.ses')), null);

@@ -276,13 +276,13 @@ dl.datos .marca-e{--m:26px;margin-right:6px}
 <script>
 (function(){
 'use strict';
-const APP_VERSION = '1.12.0';
+const APP_VERSION = '1.13.0';
 const ZONA = 'America/Asuncion';
 const TIPOS = [['camioneta', 'Camioneta', '🛻'], ['auto', 'Auto', '🚗'], ['camion', 'Camión', '🚚'], ['moto', 'Moto', '🏍️'], ['bicicleta', 'Bicicleta', '🚲'], ['a_pie', 'A pie', '🚶'], ['maquinaria', 'Maquinaria agrícola', '🚜'], ['otro', 'Otro', '❔']];
 const TIPO = {}; TIPOS.forEach(t => TIPO[t[0]] = { txt: t[1], ico: t[2] });
 const MOTIVOS = () => (D.config.motivos && D.config.motivos.length ? D.config.motivos : ['Trabajo', 'Proveedor o servicio', 'Descarga de materia prima', 'Entrega o retiro de carga', 'Visita', 'Paseo o conocer', 'Vecino', 'Otro']);
 const ROL_TXT = { admin: 'Administrador', portero: 'Portero', visor: 'Visualizador' };
-const ALERTA_TXT = { paso_demora: 'De paso con demora', personas_no_coinciden: 'Personas no coinciden', salida_sin_entrada: 'Salida sin entrada', sin_salida: 'Sin salida registrada', entrada_repetida: 'Ya figuraba adentro', chapa_observada: 'Chapa en observación', sin_documento: 'Sin documento', tiempo_excedido: 'Tiempo límite superado', protocolo_incompleto: 'Protocolo de salida incompleto', documentos_no_coinciden: 'Cédulas que no entraron', cerrado_admin: 'Cerrado por administración' };
+const ALERTA_TXT = { foto_dudosa: 'Foto dudosa (IA)', paso_demora: 'De paso con demora', personas_no_coinciden: 'Personas no coinciden', salida_sin_entrada: 'Salida sin entrada', sin_salida: 'Sin salida registrada', entrada_repetida: 'Ya figuraba adentro', chapa_observada: 'Chapa en observación', sin_documento: 'Sin documento', tiempo_excedido: 'Tiempo límite superado', protocolo_incompleto: 'Protocolo de salida incompleto', documentos_no_coinciden: 'Cédulas que no entraron', cerrado_admin: 'Cerrado por administración' };
 
 /* ---------- utilidades ---------- */
 const $ = (s, r) => (r || document).querySelector(s);
@@ -832,7 +832,8 @@ ACC['pe-registrar'] = async el => {
   if (!l.vehiculo && !x.vehiculo) fl.push('qué vehículo es');
   if (baulOn() && tieneBaul(x.vehiculo || l.vehiculo) && !x.fx.baul) fl.push('la foto del baúl abierto');
   if (fl.length) { $('#pe-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + fl.map(h).join('; ') + '.</div>'; return; }
-  el.disabled = true; const extra = { vehiculo: l.vehiculo ? '' : x.vehiculo }; const f = x.fx.baul; if (f) { if (f.id) extra.foto_baul = f.id; else extra.fotos = { baul: f.data }; }
+  const dud = dudosas([['baúl', x.fx.baul]]); if (!(await confirmarDudosas(dud))) return;
+  el.disabled = true; const extra = { vehiculo: l.vehiculo ? '' : x.vehiculo }; if (dud.length) extra.ia_revision = 'Paso registrado igual con fotos dudosas · ' + dud.join('; '); const f = x.fx.baul; if (f) { if (f.id) extra.foto_baul = f.id; else extra.fotos = { baul: f.data }; }
   PE = null; await pasoPeriodico(x.chapa, extra, true); if (vistaActual() && vistaActual().nombre === 'periodico') { PE = x; el.disabled = false; }
 };
 async function pasoPeriodico(c, extra, reemplazando) {
@@ -866,6 +867,19 @@ VISTAS.ok = {
 };
 ACC['ok-listo'] = () => raiz(tabInicial());
 
+/* ================= revisión de las fotos por la IA =================
+   Cada foto que se saca con señal pasa por la IA, que dice si sirve: el baúl tiene que estar abierto, la cédula legible,
+   la cara visible, el vehículo identificable, sin oscuridad ni movimiento. Si no sirve se avisa debajo de la foto; se puede
+   registrar igual, pero el registro queda marcado para revisar. */
+const revAviso = f => f && f.rev && !f.rev.ok ? '<div class="card bad small rev" role="alert"><b>La IA revisó la foto:</b> ' + h(f.rev.problema) + '. Mejor sáquela de nuevo.</div>' : '';
+const revDe = r => r && r.revision ? { ok: r.revision.ok !== false, problema: r.revision.problema || 'la foto no sirve' } : null;
+const dudosas = pares => pares.filter(p => p[1] && p[1].rev && !p[1].rev.ok).map(p => p[0] + ': ' + p[1].rev.problema);
+function confirmarDudosas(l) {
+  if (!l.length) return Promise.resolve(true);
+  return confirmar('La IA advierte que ' + (l.length === 1 ? 'una foto puede estar mal sacada' : l.length + ' fotos pueden estar mal sacadas') + ' (' + l.join('; ') + '). Lo mejor es volver y sacarla de nuevo. Si registra igual, el registro queda marcado para revisar.', 'Registrar igual', 'Volver y sacarla de nuevo');
+}
+const docsDudosas = (g, n, quien) => docsDe(g, n).map((d, i) => [(d.sin ? 'rostro de ' : 'cédula de ') + quien(i), d.foto]);
+
 /* ================= documentos de los ocupantes (modo restricto y protocolo de salida) ================= */
 let F = null, S = null, SS = null;
 const GR = { f: () => F, s: () => S, ss: () => SS, pe: () => PE };
@@ -875,9 +889,9 @@ function docsHtml(g, n, tituloTxt, etiqueta, extra) {
   if (!(n > 0)) return '';
   return '<div class="stack tight docs"><span class="lbl">' + tituloTxt + '</span>' + docsDe(g, n).map((d, i) => {
     const f = d.foto; const at = ' data-g="' + g + '" data-ix="' + i + '"';
-    const est = d.sin ? (f ? 'Foto del rostro guardada.' : 'Sin documento: foto de la cara, de frente.') : f && f.estado === 'leyendo' ? '<span class="spin"></span> Leyendo la cédula…' : f && f.error ? h(f.error) : f ? (d.ci ? 'Datos leídos: verifique.' : 'Foto guardada: escriba los datos.') : '';
+    const est = d.sin ? (f && f.estado === 'leyendo' ? '<span class="spin"></span> Revisando la foto…' : f ? 'Foto del rostro guardada.' : 'Sin documento: foto de la cara, de frente.') : f && f.estado === 'leyendo' ? '<span class="spin"></span> Leyendo la cédula…' : f && f.error ? h(f.error) : f ? (d.ci ? 'Datos leídos: verifique.' : 'Foto guardada: escriba los datos.') : '';
     return '<div class="card flat doc stack tight"><div class="foto"><div class="img" role="button" tabindex="0" aria-label="' + (f ? 'Ver la foto' : d.sin ? 'Sacar la foto del rostro' : 'Sacar la foto de la cédula') + '" data-a="' + (f ? 'ver-foto' : 'doc-foto') + '"' + at + (f ? ' data-src="' + h(f.data) + '" style="background-image:url(' + h(f.data) + ')"' : '') + '>' + (f ? '' : d.sin ? '🙂' : '🪪') + '</div>' +
-      '<div class="info stack tight"><b>' + etiqueta(i) + '</b>' + (extra ? extra(d) : '') + '<button type="button" class="btn small ' + (f ? '' : 'primary') + '" data-a="doc-foto"' + at + '>📷 ' + (f ? 'Repetir la foto' : d.sin ? 'Foto del rostro' : 'Foto de la cédula') + '</button>' + (est ? '<span class="hint" role="status">' + est + '</span>' : '') + '</div></div>' +
+      '<div class="info stack tight"><b>' + etiqueta(i) + '</b>' + (extra ? extra(d) : '') + '<button type="button" class="btn small ' + (f ? '' : 'primary') + '" data-a="doc-foto"' + at + '>📷 ' + (f ? 'Repetir la foto' : d.sin ? 'Foto del rostro' : 'Foto de la cédula') + '</button>' + (est ? '<span class="hint" role="status">' + est + '</span>' : '') + '</div></div>' + revAviso(f) +
       (d.sin ? '<label class="f"><span>Nombre (si lo da)</span><input type="text" data-i="doc"' + at + ' data-k="nombre" maxlength="120" autocomplete="off" autocapitalize="words" value="' + h(d.nombre) + '"></label>' : '<div class="row"><label class="f"><span>Nº de cédula</span><input type="text" inputmode="numeric" data-i="doc"' + at + ' data-k="ci" maxlength="20" autocomplete="off" value="' + h(d.ci) + '"></label><label class="f" style="flex:2 1 160px"><span>Nombre y apellido</span><input type="text" data-i="doc"' + at + ' data-k="nombre" maxlength="120" autocomplete="off" autocapitalize="words" value="' + h(d.nombre) + '"></label></div>') +
       '<label class="check"><input type="checkbox" data-a="doc-sin"' + at + (d.sin ? ' checked' : '') + '> No presentó documento</label></div>'; }).join('') + '</div>';
 }
@@ -890,11 +904,11 @@ ACC['doc-foto'] = async el => {
   const g = el.dataset.g, ix = Number(el.dataset.ix), o = GR[g](); if (!o) return; const d = docsDe(g, ix + 1)[ix];
   const data = await sacarFoto(d.sin ? 'rostro' : 'doc'); if (!data || GR[g]() !== o) return; o.tocado = true;
   const foto = { data: data, id: '', estado: 'ok', t: Date.now() }; d.foto = foto; const rep = () => { if (GR[g]() === o) REPINTA[g](); };
-  if (!navigator.onLine || d.sin) { rep(); return; } // la foto del rostro no se lee: va con el registro
+  if (!navigator.onLine) { rep(); return; }
   foto.estado = 'leyendo'; rep();
-  let r = null; try { r = await api({ accion: 'ia_foto', clase: (g === 'f' ? 'doc' : 'sdoc') + (ix + 1), mov_id: o.sid || o.id, imagen: data }, { timeout: 45000 }); } catch (e) {}
+  let r = null; try { r = await api({ accion: 'ia_foto', clase: (g === 'f' ? 'doc' : 'sdoc') + (ix + 1), rostro: d.sin, mov_id: o.sid || o.id, imagen: data }, { timeout: 45000 }); } catch (e) {}
   if (d.foto !== foto) return; foto.estado = 'ok';
-  if (r && r.ok) { foto.id = r.foto; fotoGuardar(r.foto, data); const l = r.lectura;
+  if (r && r.ok) { foto.id = r.foto; foto.rev = revDe(r); fotoGuardar(r.foto, data); const l = r.lectura; if (d.sin) { rep(); return; }
     if (l) { if (l.numero) d.ci = l.numero; const nom = titulo([l.nombres, l.apellidos].filter(Boolean).join(' ')); if (nom) d.nombre = nom; }
     else if (r.ia_error) foto.error = 'No se pudo leer (' + r.ia_error + '): escriba los datos.'; }
   rep();
@@ -927,13 +941,13 @@ const BL = {
   },
   foto: (clase, tituloTxt, ayuda) => {
     const f = F.fotos[clase]; let estado = '';
-    if (f && f.estado === 'leyendo') estado = '<span class="spin"></span> Leyendo la foto…';
+    if (f && f.estado === 'leyendo') estado = '<span class="spin"></span> ' + (clase === 'carga' || clase === 'rostro' ? 'Revisando la foto…' : 'Leyendo la foto…');
     else if (f && f.error) estado = h(f.error);
     else if (f && clase === 'vehiculo' && F.chapa_ia && F.chapa && !F.sinChapa && F.chapa_ia !== F.chapa) estado = '<b>Atención:</b> en la foto la IA leyó <b class="mono">' + h(fmtChapa(F.chapa_ia)) + '</b> y la chapa escrita es <b class="mono">' + h(fmtChapa(F.chapa)) + '</b>. Mire la chapa real.';
     else if (f && clase === 'vehiculo') estado = F.chapa_ia ? 'La IA leyó <b class="mono">' + h(fmtChapa(F.chapa_ia)) + '</b>' + (F.descripcion ? ' · ' + h(F.descripcion) : '') + '. Verifique la chapa.' : f.ia ? 'No se pudo leer la chapa: escríbala.' : 'Foto guardada. Escriba la chapa.';
     else if (f && clase === 'ci') estado = F.ci_ia ? 'Datos leídos de la foto. <b>Verifique que estén bien.</b>' : f.ia ? 'No se pudieron leer los datos: escríbalos.' : 'Foto guardada. Escriba los datos.';
     else if (f) estado = 'Foto guardada.';
-    return '<div id="blk-foto-' + clase + '" class="stack tight"><span class="lbl">' + tituloTxt + '</span><div class="foto"><div class="img" role="button" tabindex="0" aria-label="' + (f ? 'Ver la foto' : 'Sacar la foto') + '" data-a="' + (f ? 'ver-foto' : 'f-foto') + '" data-clase="' + clase + '"' + (f ? ' data-src="' + h(f.data) + '" style="background-image:url(' + h(f.data) + ')"' : '') + '>' + (f ? '' : '📷') + '</div><div class="info stack tight"><button type="button" class="btn ' + (f ? '' : 'primary') + '" data-a="f-foto" data-clase="' + clase + '">📷 ' + (f ? 'Repetir la foto' : 'Sacar la foto') + '</button><span class="hint" role="status">' + (estado || ayuda) + '</span></div></div></div>';
+    return '<div id="blk-foto-' + clase + '" class="stack tight"><span class="lbl">' + tituloTxt + '</span><div class="foto"><div class="img" role="button" tabindex="0" aria-label="' + (f ? 'Ver la foto' : 'Sacar la foto') + '" data-a="' + (f ? 'ver-foto' : 'f-foto') + '" data-clase="' + clase + '"' + (f ? ' data-src="' + h(f.data) + '" style="background-image:url(' + h(f.data) + ')"' : '') + '>' + (f ? '' : '📷') + '</div><div class="info stack tight"><button type="button" class="btn ' + (f ? '' : 'primary') + '" data-a="f-foto" data-clase="' + clase + '">📷 ' + (f ? 'Repetir la foto' : 'Sacar la foto') + '</button><span class="hint" role="status">' + (estado || ayuda) + '</span></div></div>' + revAviso(f) + '</div>';
   },
   chapa: () => {
     if (F.sinChapa) return '<div id="blk-chapa"><span class="placa sin" style="font-size:17px;padding:6px 14px">' + h((TIPO[F.tipo] || TIPO.otro).txt) + ' sin chapa</span></div>';
@@ -1024,21 +1038,20 @@ ACC['f-foto'] = async el => {
   if (clase === 'vehiculo') { f.chapa_ia = ''; f.iaPers = null; achicar(d, 150, .5).then(m => { f.mini = m; }); }
   if (clase === 'ci') { f.ci_ia = ''; f.vence = ''; }
   const repintar = () => { if (F !== f) return; if (clase === 'ci' || clase === 'rostro') rb('ci'); else rb('foto-' + clase); };
-  if (clase === 'rostro') { repintar(); return; } // no se lee con la IA: va con el registro
-  if (!navigator.onLine) { repintar(); if (clase !== 'carga') toast('Sin señal: escriba los datos; la foto se manda con el registro'); return; }
+  if (!navigator.onLine) { repintar(); if (clase !== 'carga' && clase !== 'rostro') toast('Sin señal: escriba los datos; la foto se manda con el registro'); return; }
   foto.estado = 'leyendo'; repintar();
   let r = null; try { r = await api({ accion: 'ia_foto', clase: clase, mov_id: f.id, imagen: d }, { timeout: 45000 }); } catch (e) {}
   if (f.fotos[clase] !== foto) return; foto.estado = 'ok';
-  if (r && r.ok) { foto.id = r.foto; foto.ia = !!r.ia; fotoGuardar(r.foto, d); const l = r.lectura;
+  if (r && r.ok) { foto.id = r.foto; foto.ia = !!r.ia; foto.rev = revDe(r); fotoGuardar(r.foto, d); const l = r.lectura;
     if (l && clase === 'vehiculo') { aplicarLecturaVehiculo(f, l); if (F === f) { rb('chapa'); rb('tipo'); rb('desc'); rb('personas'); if (!f.hist) buscarHist(); } }
     if (l && clase === 'ci') { f.ci_ia = [l.numero, l.nombres, l.apellidos].filter(Boolean).join(' '); f.vence = l.vencimiento || ''; if (l.numero) f.conductor_ci = l.numero; const nom = titulo([l.nombres, l.apellidos].filter(Boolean).join(' ')); if (nom) f.conductor_nombre = nom; }
-    if (!l && r.ia_error && clase !== 'carga') foto.error = 'La IA no pudo leer la foto (' + r.ia_error + '): escriba los datos.'; }
-  else if (clase !== 'carga') foto.error = 'No se pudo enviar la foto para leerla: escriba los datos; la foto va con el registro.';
+    if (!l && r.ia_error && clase !== 'carga' && clase !== 'rostro') foto.error = 'La IA no pudo leer la foto (' + r.ia_error + '): escriba los datos.'; }
+  else if (clase !== 'carga' && clase !== 'rostro') foto.error = 'No se pudo enviar la foto para leerla: escriba los datos; la foto va con el registro.';
   repintar();
 };
 ACC['f-registrar'] = async el => {
   const f = F; const faltan = []; const paso = f.destino === PASO();
-  const restr = restricto(); const leyendo = ['vehiculo', 'ci', 'carga'].some(k => f.fotos[k] && f.fotos[k].estado === 'leyendo' && Date.now() - f.fotos[k].t < 30000) || (restr && docsLeyendo('f', f.otras));
+  const restr = restricto(); const leyendo = ['vehiculo', 'ci', 'carga', 'rostro'].some(k => f.fotos[k] && f.fotos[k].estado === 'leyendo' && Date.now() - f.fotos[k].t < 30000) || (restr && docsLeyendo('f', f.otras));
   if (leyendo) { toast('Espere un momento: se está leyendo la foto'); return; }
   if (!f.fotos.vehiculo) faltan.push(['foto-vehiculo', 'la foto de hoy, de frente, con las personas']);
   if (f.tipo === 'maquinaria' && !String(f.descripcion).trim()) faltan.push(['desc', 'qué máquina es']);
@@ -1052,6 +1065,8 @@ ACC['f-registrar'] = async el => {
   if (f.carga === null) faltan.push(['carga', 'si lleva carga o no']);
   if (baulObligatorio(f) && !f.fotos.carga) faltan.push(['carga', 'la foto del baúl abierto o de la carga']);
   if (faltan.length) { $('#f-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(x => h(x[1])).join('; ') + '.</div>'; let b = $('#blk-' + faltan[0][0]); if (!b && vistaActual().nombre === 'reingreso') { reemplazar('entrada', { nueva: f.id }); $('#f-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(x => h(x[1])).join('; ') + '.</div>'; b = $('#blk-' + faltan[0][0]); } if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  const dud = dudosas([['vehículo', f.fotos.vehiculo], [f.sin_documento ? 'rostro del conductor' : 'cédula del conductor', f.sin_documento ? f.fotos.rostro : f.fotos.ci], ['baúl o carga', (f.carga === true || baulObligatorio(f)) && f.fotos.carga]].concat(restr ? docsDudosas('f', f.otras, i => 'acompañante ' + (i + 1)) : []));
+  if (!(await confirmarDudosas(dud))) return;
   if (!exigirPorton()) return; el.disabled = true; if (!(await conIdentidad('Confirmar el registro'))) { el.disabled = false; return; }
   const chapa = f.sinChapa ? '' : f.chapa; const hora = Date.now();
   const mov = { id: f.id, tipo: f.tipo, chapa: chapa, destino: f.destino, motivo: paso ? 'De paso' : f.motivo, motivo_detalle: f.motivo_detalle.trim(), conductor_nombre: f.conductor_nombre.trim(), conductor_ci: String(f.conductor_ci).trim(), sin_documento: f.sin_documento, otras_personas: f.otras, carga: f.carga === true, carga_detalle: f.carga === true ? f.carga_detalle.trim() : '', porton: porton(), hora_tel_ms: hora, mini: f.mini || '', descripcion: String(f.descripcion || '').trim(), chapa_ia: f.chapa_ia, ci_ia: f.ci_ia, foto_vehiculo: '', foto_ci: '', foto_carga: '', reingreso: !!f.ant };
@@ -1060,7 +1075,8 @@ ACC['f-registrar'] = async el => {
   const yaAdentro = chapa ? abiertoPorChapa(chapa) : null;
   { const ip = chapa ? infoChapa(chapa, chapa === f.chapa_ia && f.chapa_pais_ia !== 'otro' ? f.chapa_pais_ia : '') : null; mov.chapa_pais = ip ? ip.pais : chapa && chapa === f.chapa_ia && f.chapa_pais_ia ? f.chapa_pais_ia : ''; }
   // Mismo conductor que la última vez y sin foto nueva de la cédula: vale la que ya está registrada.
-  if (f.sin_documento && f.fotos.rostro) fotos.ci = f.fotos.rostro.data; // sin documento: la foto del rostro ocupa el lugar de la cédula
+  if (f.sin_documento && f.fotos.rostro) { if (f.fotos.rostro.id) mov.foto_ci = f.fotos.rostro.id; else fotos.ci = f.fotos.rostro.data; } // sin documento: la foto del rostro ocupa el lugar de la cédula
+  if (dud.length) mov.ia_revision = 'Registrado igual con fotos dudosas · ' + dud.join('; ');
   if (!mov.foto_ci && !fotos.ci && !f.sin_documento && ciSinCambio(f) && f.ant.foto_ci) mov.foto_ci = f.ant.foto_ci;
   recordarConocido(mov);
   await encolar('entrada', { mov: mov, fotos: fotos }, f.id); F = null;
@@ -1101,6 +1117,7 @@ function fichaMov(m, conFotos) {
   if (m.limite_min) filas.push(['Tiempo límite', fmtMin(Number(m.limite_min)) + (m.protocolo ? ' · protocolo de salida ' + h(m.protocolo) : '')]);
   if (m.revisado) filas.push(['Revisado', h(String(m.revisado).split(',').map(x => x === 'baul' ? 'baúl o carga' : x).join(', '))]);
   if (m.salida_obs) filas.push(['Observación', h(m.salida_obs)]);
+  if (m.ia_revision) filas.push(['Revisión de la IA', '<span class="tag warn">' + h(m.ia_revision) + '</span>']);
   if (m.chapa_corregida) filas.push(['Chapa corregida', h(String(m.chapa_corregida).split(' | ').map(x => x.split(' · ').filter((p, i) => i !== 2).join(' · ')).join('; '))]);
   if (m.estado === 'anulado') filas.push(['Anulado', h(m.anulado_por || '') + (m.anulado_motivo ? ': ' + h(m.anulado_motivo) : '')]);
   let fotos = '';
@@ -1118,12 +1135,14 @@ function relojMov(m) {
   return '<div class="reloj' + (lim && ms > lim ? ' tarde' : '') + '"><div class="t" data-t0="' + m.entrada_ms + '" data-largo="1"' + (lim ? ' data-lim="' + lim + '"' : '') + '>' + fmtDur(ms, true) + '</div><div class="u">adentro · entró ' + fmtFechaHora(m.entrada_ms) + ' por ' + h(m.entrada_porton || '—') + (lim ? ' · <span data-hasta="' + (m.entrada_ms + lim) + '">' + hastaTxt(m.entrada_ms + lim) + '</span>' : '') + '</div></div>';
 }
 const SLOTS = { frente: ['Foto del frente del vehículo', 'De frente, con la chapa y las personas que salen.', 'auto', 'salida'], baul: ['Foto del baúl o de la carga', 'Con el baúl abierto, o la carga tal como sale.', 'libre', 'baul'] };
-function slotHtml(k, g) { g = g || 's'; const o = GR[g](); const f = o.fx[k], t = SLOTS[k]; return '<div id="slot-' + g + '-' + k + '" class="stack tight"><span class="lbl">' + t[0] + '</span><div class="foto"><div class="img" role="button" tabindex="0" aria-label="' + (f ? 'Ver la foto' : 'Sacar la foto') + '" data-a="' + (f ? 'ver-foto' : 's-foto') + '" data-k="' + k + '" data-g="' + g + '"' + (f ? ' data-src="' + h(f.data) + '" style="background-image:url(' + h(f.data) + ')"' : '') + '>' + (f ? '' : '📷') + '</div><div class="info stack tight"><button type="button" class="btn ' + (f ? '' : 'primary') + '" data-a="s-foto" data-k="' + k + '" data-g="' + g + '">📷 ' + (f ? 'Repetir la foto' : 'Sacar la foto') + '</button><span class="hint">' + (f ? 'Foto guardada.' : t[1]) + '</span></div></div></div>'; }
+function slotHtml(k, g) { g = g || 's'; const o = GR[g](); const f = o.fx[k], t = SLOTS[k]; return '<div id="slot-' + g + '-' + k + '" class="stack tight"><span class="lbl">' + t[0] + '</span><div class="foto"><div class="img" role="button" tabindex="0" aria-label="' + (f ? 'Ver la foto' : 'Sacar la foto') + '" data-a="' + (f ? 'ver-foto' : 's-foto') + '" data-k="' + k + '" data-g="' + g + '"' + (f ? ' data-src="' + h(f.data) + '" style="background-image:url(' + h(f.data) + ')"' : '') + '>' + (f ? '' : '📷') + '</div><div class="info stack tight"><button type="button" class="btn ' + (f ? '' : 'primary') + '" data-a="s-foto" data-k="' + k + '" data-g="' + g + '">📷 ' + (f ? 'Repetir la foto' : 'Sacar la foto') + '</button><span class="hint">' + (f && f.estado === 'leyendo' ? '<span class="spin"></span> Revisando la foto…' : f ? 'Foto guardada.' : t[1]) + '</span></div></div>' + revAviso(f) + '</div>'; }
 ACC['s-foto'] = async el => {
   const k = el.dataset.k, g = el.dataset.g || 's', x = GR[g](); if (!x) return; const d = await sacarFoto(SLOTS[k][2]); if (!d || GR[g]() !== x) return;
-  const foto = { data: d, id: '' }; x.fx[k] = foto; x.tocado = true; const e = $('#slot-' + g + '-' + k); if (e) e.outerHTML = slotHtml(k, g); const fa = $(g === 's' ? '#s-faltan' : '#ss-faltan'); if (fa) fa.innerHTML = '';
+  const foto = { data: d, id: '' }; x.fx[k] = foto; x.tocado = true; const rp = () => { const e = $('#slot-' + g + '-' + k); if (e && GR[g]() === x) e.outerHTML = slotHtml(k, g); }; rp(); const fa = $(g === 's' ? '#s-faltan' : '#ss-faltan'); if (fa) fa.innerHTML = '';
   if (!navigator.onLine) return;
-  try { const r = await api({ accion: 'ia_foto', clase: SLOTS[k][3], mov_id: x.sid || x.id, imagen: d }, { timeout: 45000 }); if (r && r.ok && x.fx[k] === foto) { foto.id = r.foto; fotoGuardar(r.foto, d); } } catch (e2) {}
+  foto.estado = 'leyendo'; rp();
+  try { const r = await api({ accion: 'ia_foto', clase: SLOTS[k][3], mov_id: x.sid || x.id, imagen: d }, { timeout: 45000 }); if (r && r.ok && x.fx[k] === foto) { foto.id = r.foto; foto.rev = revDe(r); fotoGuardar(r.foto, d); } } catch (e2) {}
+  if (x.fx[k] === foto) { foto.estado = 'ok'; rp(); }
 };
 /* Cédulas con las que entró (conductor y, si se registraron, acompañantes): sirve para comparar con las que salen. */
 function cisEntrada(m) { let ac = []; try { ac = JSON.parse(m.acompanantes || '[]') || []; } catch (e) {} const cis = ac.map(d => d.ci).concat([m.conductor_ci]).filter(Boolean); return { cis: cis, completa: ac.length > 0 && ac.length + 1 >= Number(m.personas || 0) }; }
@@ -1170,10 +1189,13 @@ ACC['s-registrar'] = async el => {
   if (exc && !x.fx.frente) faltan.push('la foto del frente del vehículo');
   if (((exc && tieneBaul(m.tipo)) || pideBaul(m.tipo)) && !x.fx.baul) faltan.push('la foto del baúl abierto o de la carga');
   if (faltan.length) { $('#s-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(h).join('; ') + '.</div>'; if (x.personas === null) $('#blk-sal').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  const dud = dudosas([['frente', x.fx.frente], ['baúl o carga', x.fx.baul]].concat(todos ? docsDudosas('s', x.personas, i => 'persona ' + (i + 1)) : []));
+  if (!(await confirmarDudosas(dud))) return;
   if (!exigirPorton()) return; el.disabled = true; if (!(await conIdentidad('Confirmar el registro'))) { el.disabled = false; return; }
   const sid = nuevoId('s'); const ms = ahora() - m.entrada_ms; const dif = m.periodico !== 'si' && m.personas && String(x.personas) !== String(m.personas);
   const fotos = {}; const cuerpo = { sal_id: sid, id: m.id, chapa: m.chapa, personas_salida: x.personas, salida_obs: x.obs.trim(), revisado: [x.doc || todos ? 'documentos' : '', x.baul || x.fx.baul ? 'baul' : ''].filter(Boolean), porton: porton(), hora_tel_ms: Date.now(), foto_salida: '', foto_baul: '' };
   if (todos) cuerpo.docs_salida = docsPayload('s', x.personas, fotos, 'sdoc');
+  if (dud.length) cuerpo.ia_revision = 'Salida registrada igual con fotos dudosas · ' + dud.join('; ');
   [['frente', 'salida'], ['baul', 'baul']].forEach(p => { const f = x.fx[p[0]]; if (!f) return; if (f.id) cuerpo['foto_' + p[1]] = f.id; else fotos[p[1]] = f.data; });
   if (Object.keys(fotos).length) cuerpo.fotos = fotos;
   await encolar('salida', cuerpo, sid);
@@ -1184,7 +1206,7 @@ ACC['s-registrar'] = async el => {
   S = null; reemplazar('ok', { tipo: 'salida', chapa: m.chapa, lineas: lineas, avisos: avisos, cuidado: avisos.length > 0 });
 };
 const bloqueSS = () => '<div id="blk-ss" class="stack tight"><span class="lbl">' + lblTotal(SS.tipo, 'salen') + '</span><div class="stepper"><button type="button" data-a="ss-menos" aria-label="Una persona menos">−</button><span class="n" aria-live="polite">' + (SS.personas === null ? '?' : SS.personas) + '</span><button type="button" data-a="ss-mas" aria-label="Una persona más">+</button></div>' + (restricto() && SS.personas > 0 ? docsHtml('ss', SS.personas, 'Alta seguridad: cédula de cada persona que sale', i => 'Persona ' + (i + 1)) : '') + '</div>';
-const bloqueSSFoto = () => { const f = SS.foto; return '<div id="blk-ss-foto" class="stack tight"><span class="lbl">Foto de frente, con las personas' + (enFase() ? ' (opcional)' : '') + '</span><div class="foto"><div class="img" role="button" tabindex="0" aria-label="' + (f ? 'Ver la foto' : 'Sacar la foto') + '" data-a="' + (f ? 'ver-foto' : 'ss-foto') + '"' + (f ? ' data-src="' + h(f.data) + '" style="background-image:url(' + h(f.data) + ')"' : '') + '>' + (f ? '' : '📷') + '</div><div class="info stack tight"><button type="button" class="btn ' + (f ? '' : 'primary') + '" data-a="ss-foto">📷 ' + (f ? 'Repetir la foto' : 'Sacar la foto') + '</button><span class="hint">' + (f ? 'Foto guardada.' : 'Es el único registro de quién salió: que se vean la chapa y las personas.') + '</span></div></div></div>'; };
+const bloqueSSFoto = () => { const f = SS.foto; return '<div id="blk-ss-foto" class="stack tight"><span class="lbl">Foto de frente, con las personas' + (enFase() ? ' (opcional)' : '') + '</span><div class="foto"><div class="img" role="button" tabindex="0" aria-label="' + (f ? 'Ver la foto' : 'Sacar la foto') + '" data-a="' + (f ? 'ver-foto' : 'ss-foto') + '"' + (f ? ' data-src="' + h(f.data) + '" style="background-image:url(' + h(f.data) + ')"' : '') + '>' + (f ? '' : '📷') + '</div><div class="info stack tight"><button type="button" class="btn ' + (f ? '' : 'primary') + '" data-a="ss-foto">📷 ' + (f ? 'Repetir la foto' : 'Sacar la foto') + '</button><span class="hint">' + (f && f.estado === 'leyendo' ? '<span class="spin"></span> Revisando la foto…' : f ? 'Foto guardada.' : 'Es el único registro de quién salió: que se vean la chapa y las personas.') + '</span></div></div>' + revAviso(f) + '</div>'; };
 VISTAS.salidasin = {
   html: a => {
     if (!SS || SS.de !== a) SS = { de: a, sid: nuevoId('s'), chapa: a.chapa || '', conChapa: !!a.chapa, tipo: a.tipo || '', personas: null, obs: '', nombre: '', ci: '', doc: false, baul: false, foto: null, mini: '', docs: [], fx: {} };
@@ -1208,9 +1230,11 @@ ACC['ss-mas'] = () => { SS.personas = SS.personas === null ? 1 : Math.min(99, SS
 ACC['ss-menos'] = () => { SS.personas = SS.personas === null ? 0 : Math.max(0, SS.personas - 1); REPINTA.ss(); };
 ACC['ss-foto'] = async () => {
   const x = SS; const d = await sacarFoto(x.chapa ? 'auto' : 'libre'); if (!d || SS !== x) return;
-  const foto = { data: d, id: '' }; x.foto = foto; achicar(d, 150, .5).then(m => { x.mini = m; }); if ($('#blk-ss-foto')) $('#blk-ss-foto').outerHTML = bloqueSSFoto();
+  const foto = { data: d, id: '' }; x.foto = foto; achicar(d, 150, .5).then(m => { x.mini = m; }); const rp = () => { if ($('#blk-ss-foto') && SS === x) $('#blk-ss-foto').outerHTML = bloqueSSFoto(); }; rp();
   if (!navigator.onLine) return;
-  try { const r = await api({ accion: 'ia_foto', clase: 'salida', mov_id: x.sid, imagen: d }, { timeout: 45000 }); if (r && r.ok && x.foto === foto) { foto.id = r.foto; fotoGuardar(r.foto, d); } } catch (e) {}
+  foto.estado = 'leyendo'; rp();
+  try { const r = await api({ accion: 'ia_foto', clase: 'salida', mov_id: x.sid, imagen: d }, { timeout: 45000 }); if (r && r.ok && x.foto === foto) { foto.id = r.foto; foto.rev = revDe(r); fotoGuardar(r.foto, d); } } catch (e) {}
+  if (x.foto === foto) { foto.estado = 'ok'; rp(); }
 };
 ACC['ss-registrar'] = async el => {
   const x = SS, fase = enFase(), faltan = [];
@@ -1224,9 +1248,12 @@ ACC['ss-registrar'] = async el => {
   if (pideBaul(x.tipo) && !x.fx.baul) faltan.push('la foto del baúl abierto o de la carga');
   if (faltan.length) { $('#ss-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(h).join('; ') + '.</div>'; return; }
   const ab = abiertoPorChapa(x.chapa); if (ab) { toast('Esa chapa sí figura adentro: abriendo su salida'); SS = null; return reemplazar('salida', { id: ab.id }); }
+  const dud = dudosas([['frente', x.foto], ['baúl o carga', x.fx.baul]].concat(restr ? docsDudosas('ss', x.personas, i => 'persona ' + (i + 1)) : []));
+  if (!(await confirmarDudosas(dud))) return;
   if (!exigirPorton()) return; el.disabled = true; if (!(await conIdentidad('Confirmar el registro'))) { el.disabled = false; return; }
   const cuerpo = { sal_id: x.sid, chapa: x.chapa, sin_entrada: true, personas_salida: x.personas, salida_obs: x.obs.trim(), conductor_nombre: x.nombre.trim(), conductor_ci: String(x.ci).trim(), revisado: [x.doc ? 'documentos' : '', x.baul || x.fx.baul ? 'baul' : ''].filter(Boolean), tipo: x.tipo || (x.chapa ? 'otro' : 'a_pie'), foto_baul: x.fx.baul && x.fx.baul.id ? x.fx.baul.id : '', porton: porton(), hora_tel_ms: Date.now(), mini: x.mini || '', foto_salida: x.foto && x.foto.id ? x.foto.id : '' };
   const fotos = {}; if (x.foto && !x.foto.id) fotos.salida = x.foto.data; if (x.fx.baul && !x.fx.baul.id) fotos.baul = x.fx.baul.data; if (restr) cuerpo.docs_salida = docsPayload('ss', x.personas, fotos, 'sdoc'); if (Object.keys(fotos).length) cuerpo.fotos = fotos;
+  if (dud.length) cuerpo.ia_revision = 'Salida registrada igual con fotos dudosas · ' + dud.join('; ');
   await encolar('salida', cuerpo, x.sid); SS = null;
   reemplazar('ok', fase ? { tipo: 'salida', chapa: x.chapa, lineas: ['Sin entrada registrada', '<span class="tag warn">Fase de implementación: sin alerta</span>'] }
                         : { tipo: 'salida', chapa: x.chapa, lineas: ['Salida sin entrada registrada'], avisos: ['<span>Queda marcada como <b>salida sin entrada</b> y se avisa a los directores.</span>'], cuidado: true });
@@ -1280,7 +1307,7 @@ VISTAS.detalle = {
     const av = m.estado === 'adentro' ? avisosDe(m) : []; const al = String(m.alertas || '').split(',').filter(Boolean);
     return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button>' + cabeceraMov(m) +
       (m.estado === 'adentro' ? relojMov(m) : '<div class="card ' + (m.estado === 'anulado' ? 'bad' : 'flat') + ' center"><b>' + (m.estado === 'anulado' ? 'Registro anulado' : m.entrada_ms && m.salida_ms ? 'Estuvo ' + fmtMin((m.salida_ms - m.entrada_ms) / 60000) + ' adentro' : 'Salida sin entrada registrada') + '</b></div>') +
-      (al.length ? '<div class="chips">' + al.map(x => '<span class="tag ' + (x === 'sin_documento' || x === 'entrada_repetida' ? 'warn' : 'bad') + '">' + h(ALERTA_TXT[x] || x) + '</span>').join('') + '</div>' : '') +
+      (al.length ? '<div class="chips">' + al.map(x => '<span class="tag ' + (x === 'sin_documento' || x === 'entrada_repetida' || x === 'foto_dudosa' ? 'warn' : 'bad') + '">' + h(ALERTA_TXT[x] || x) + '</span>').join('') + '</div>' : '') +
       (av.length ? '<div class="card bad stack tight">' + av.map(x => '<div class="aviso">' + x + '</div>').join('') + '</div>' : '') + fichaMov(m, true) +
       (m._pend ? '<div class="card warn">Este registro todavía no se pudo enviar al servidor.</div>' : '') +
       (esPortero() && m.estado === 'adentro' ? '<button type="button" class="btn primary big" data-a="abrir-salida" data-id="' + h(m.id) + '">Registrar la salida</button>' : '') +

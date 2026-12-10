@@ -42,7 +42,7 @@
  * Actualización: pegar el archivo nuevo, guardar, ejecutar "instalar" (agrega hojas y columnas nuevas sin tocar los
  *   datos) y Implementar › Administrar implementaciones › lápiz › Versión "Nueva versión" › Implementar.
  */
-const VERSION = '1.11.0';
+const VERSION = '1.13.0';
 const CONFIG = {
   FOLDER_ID: '',           // vacío = se crea sola la carpeta CARPETA_NOMBRE en "Mi unidad" (el id queda en Propiedades)
   CARPETA_NOMBRE: 'Portería Arroyito-Azotey (base de datos)',
@@ -65,7 +65,7 @@ const COLS_MOV = ['id', 'estado', 'periodico', 'fecha', 'entrada_en', 'chapa', '
   'otras_personas', 'personas', 'carga', 'carga_detalle', 'entrada_ms', 'entrada_por', 'entrada_por_id', 'entrada_hora_tel', 'entrada_recibida_en',
   'foto_vehiculo', 'foto_ci', 'foto_carga', 'salida_en', 'salida_ms', 'salida_por', 'salida_por_id', 'personas_salida', 'salida_obs', 'revisado',
   'foto_salida', 'minutos', 'alerta_paso_en', 'anulado_por', 'anulado_motivo', 'actualizado_en', 'app_version', 'reingreso', 'foto_mini',
-  'acompanantes', 'docs_salida', 'foto_baul', 'limite_min', 'protocolo', 'chapa_pais', 'chapa_corregida'];
+  'acompanantes', 'docs_salida', 'foto_baul', 'limite_min', 'protocolo', 'chapa_pais', 'chapa_corregida', 'ia_revision'];
 const LIVIANAS = 14;
 const CAB = {
   usuarios: ['id', 'nombre', 'rol', 'telefono', 'idioma', 'estancias', 'avisos', 'porton', 'token', 'token_hash', 'token_pista', 'activo', 'nota', 'creado_en', 'creado_por', 'ultimo_acceso'],
@@ -331,7 +331,7 @@ function agregarAlerta_(v, a) { const l = lista_(v.alertas); if (l.indexOf(a) < 
 function guardarFoto_(movId, clase, dataUrl) {
   const m = /^data:(image\/jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
   exigir_(m && m[2].length < 4000000, 'foto inválida o demasiado grande');
-  exigir_(idValido_(movId) && /^(vehiculo|ci|carga|salida|mini|baul|s?doc\d{1,2})$/.test(clase), 'foto sin referencia');
+  exigir_(idValido_(movId) && /^(vehiculo|ci|carga|salida|mini|baul|rostro|s?doc\d{1,2})$/.test(clase), 'foto sin referencia');
   const ahora = Date.now(); const dir = subcarpeta_(subcarpeta_(subcarpeta_(carpeta_(), 'fotos'), Utilities.formatDate(new Date(ahora), CONFIG.ZONA, 'yyyy-MM')), Utilities.formatDate(new Date(ahora), CONFIG.ZONA, 'dd'));
   const f = dir.createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), 'image/jpeg', 'por_' + movId + '_' + clase + '.jpg'));
   f.setDescription('porteria'); return f.getId();
@@ -353,12 +353,17 @@ function foto_(u, b) {
 /* ---------- IA: lee la chapa y la cédula ---------- */
 const PAISES_CHAPA = ['PY', 'BR', 'AR', 'UY', 'BO', 'CL', 'PE', 'CO', 'EC', 'VE', 'MX', 'otro'];
 const IA_PROMPT = {
-  vehiculo: 'La foto fue tomada en la portería de una estancia en Paraguay y muestra un vehículo (auto, camioneta, camión, moto, bicicleta, tractor) o una persona a pie que quiere pasar. Lea la chapa (matrícula). Formatos habituales: Paraguay Mercosur 4 letras + 3 números (AAAA 123), Paraguay anterior 3 letras + 3 números (ABC 123), motos 3 números + 4 letras (123 AAAA); también puede ser de Brasil (ABC1D23 o ABC1234) o de Argentina (AB 123 CD). Si la chapa no se ve o no se lee con seguridad, no invente: use null. Diga también de qué país es la chapa (código de dos letras: PY, BR, AR, UY, BO, CL, PE, CO, EC, VE, MX; "otro" si es de otro país; "ninguno" si no hay chapa o no se ve): las chapas del Mercosur traen el nombre del país y la bandera; las antiguas, el nombre del país o de la ciudad o el departamento. Cuente las personas que se ven dentro o sobre el vehículo. Responda SOLO con JSON, sin texto alrededor: {"chapa": "letras y números sin espacios ni guiones, o null", "tipo": "auto" | "camioneta" | "camion" | "moto" | "bicicleta" | "a_pie" | "tractor" | "otro", "descripcion": "marca, modelo y color en pocas palabras", "personas_visibles": número o null, "confianza": "alta" | "media" | "baja"}',
-  ci: 'La foto muestra un documento de identidad presentado en una portería (normalmente la cédula de identidad civil de Paraguay; puede ser de otro país, una licencia de conducir o un pasaporte). Transcriba exactamente lo impreso, sin corregir ni completar. Si un dato no se lee con seguridad, use null. Responda SOLO con JSON, sin texto alrededor: {"tipo_documento": "cedula_py" | "cedula_extranjera" | "licencia" | "pasaporte" | "otro", "numero": "número del documento, sin puntos ni espacios", "nombres": "nombres", "apellidos": "apellidos", "nacimiento": "AAAA-MM-DD o null", "vencimiento": "AAAA-MM-DD o null", "confianza": "alta" | "media" | "baja"}'
+  baul: 'La foto la sacó el portero de una estancia en Paraguay para mostrar el BAÚL ABIERTO de un auto o la CAJA de una camioneta (o la carga que lleva), para ver qué entra o sale. Revise si la foto sirve para eso: tiene que verse el baúl abierto o la caja por dentro (vacíos o con lo que llevan) y con luz suficiente para distinguir lo que hay. NO sirve si muestra el baúl cerrado, el vehículo de lejos, el frente o el costado, una persona, el piso, o si está muy oscura, movida o tapada. Responda SOLO con JSON: {"foto_ok": true | false, "problema": "si no sirve, en pocas palabras qué está mal (ej.: el baúl está cerrado; no se ve el interior; muy oscura); vacío si está bien", "contenido": "qué se ve adentro, en pocas palabras (ej.: vacío; bolsas; herramientas)"}',
+  frente: 'La foto la sacó el portero de una estancia en Paraguay a un vehículo que SALE: tiene que verse el FRENTE del vehículo con la chapa y, si se puede, las personas adentro. Revise si sirve: NO sirve si no se ve el vehículo, si está de atrás o de costado sin la chapa, si está muy oscura, movida o tapada. Responda SOLO con JSON: {"foto_ok": true | false, "problema": "si no sirve, qué está mal en pocas palabras; vacío si está bien", "contenido": "qué vehículo se ve, en pocas palabras"}',
+  rostro: 'La foto la sacó el portero de una estancia en Paraguay a una persona que NO presentó documento: tiene que verse la CARA de una persona, de frente, reconocible. NO sirve si no hay una cara, si está de espaldas o muy de costado, tapada (casco, barbijo, lentes oscuros), muy oscura o movida. Responda SOLO con JSON: {"foto_ok": true | false, "problema": "si no sirve, qué está mal en pocas palabras; vacío si está bien", "contenido": "breve descripción"}',
+  vehiculo: 'Revise primero si la foto sirve para registrar quién entra: "foto_ok" en false si no se ve un vehículo ni una persona, si está muy oscura, movida o tapada, o si el vehículo está tan lejos o tan de costado que no se lo puede identificar; "problema" con qué está mal (vacío si está bien). La foto fue tomada en la portería de una estancia en Paraguay y muestra un vehículo (auto, camioneta, camión, moto, bicicleta, tractor) o una persona a pie que quiere pasar. Lea la chapa (matrícula). Formatos habituales: Paraguay Mercosur 4 letras + 3 números (AAAA 123), Paraguay anterior 3 letras + 3 números (ABC 123), motos 3 números + 4 letras (123 AAAA); también puede ser de Brasil (ABC1D23 o ABC1234) o de Argentina (AB 123 CD). Si la chapa no se ve o no se lee con seguridad, no invente: use null. Diga también de qué país es la chapa (código de dos letras: PY, BR, AR, UY, BO, CL, PE, CO, EC, VE, MX; "otro" si es de otro país; "ninguno" si no hay chapa o no se ve): las chapas del Mercosur traen el nombre del país y la bandera; las antiguas, el nombre del país o de la ciudad o el departamento. Cuente las personas que se ven dentro o sobre el vehículo. Responda SOLO con JSON, sin texto alrededor: {"chapa": "letras y números sin espacios ni guiones, o null", "tipo": "auto" | "camioneta" | "camion" | "moto" | "bicicleta" | "a_pie" | "tractor" | "otro", "descripcion": "marca, modelo y color en pocas palabras", "personas_visibles": número o null, "confianza": "alta" | "media" | "baja", "foto_ok": true | false, "problema": "vacío si la foto sirve"}',
+  ci: 'Revise primero si la foto es de un documento de identidad (cédula, licencia o pasaporte) y si se lee: "foto_ok" en false si no es un documento, si está cortado, muy movido, oscuro o con reflejos que no dejan leer, y "problema" con qué está mal. La foto muestra un documento de identidad presentado en una portería (normalmente la cédula de identidad civil de Paraguay; puede ser de otro país, una licencia de conducir o un pasaporte). Transcriba exactamente lo impreso, sin corregir ni completar. Si un dato no se lee con seguridad, use null. Responda SOLO con JSON, sin texto alrededor: {"tipo_documento": "cedula_py" | "cedula_extranjera" | "licencia" | "pasaporte" | "otro", "numero": "número del documento, sin puntos ni espacios", "nombres": "nombres", "apellidos": "apellidos", "nacimiento": "AAAA-MM-DD o null", "vencimiento": "AAAA-MM-DD o null", "confianza": "alta" | "media" | "baja", "foto_ok": true | false, "problema": "vacío si la foto sirve"}'
 };
+const IA_REV_ = { type: 'object', additionalProperties: false, required: ['foto_ok', 'problema', 'contenido'], properties: { foto_ok: { type: 'boolean' }, problema: { type: 'string' }, contenido: { type: 'string' } } };
 const IA_ESQUEMA = {
-  vehiculo: { type: 'object', additionalProperties: false, required: ['chapa', 'pais', 'tipo', 'descripcion', 'personas_visibles', 'confianza'], properties: { chapa: { type: 'string', description: 'letras y números sin espacios; vacío si no se lee con seguridad' }, pais: { type: 'string', enum: ['PY', 'BR', 'AR', 'UY', 'BO', 'CL', 'PE', 'CO', 'EC', 'VE', 'MX', 'otro', 'ninguno'], description: 'país de la chapa' }, tipo: { type: 'string', enum: ['auto', 'camioneta', 'camion', 'moto', 'bicicleta', 'a_pie', 'tractor', 'otro'] }, descripcion: { type: 'string' }, personas_visibles: { type: 'integer', description: '-1 si no se puede contar' }, confianza: { type: 'string', enum: ['alta', 'media', 'baja'] } } },
-  ci: { type: 'object', additionalProperties: false, required: ['tipo_documento', 'numero', 'nombres', 'apellidos', 'nacimiento', 'vencimiento', 'confianza'], properties: { tipo_documento: { type: 'string', enum: ['cedula_py', 'cedula_extranjera', 'licencia', 'pasaporte', 'otro'] }, numero: { type: 'string' }, nombres: { type: 'string' }, apellidos: { type: 'string' }, nacimiento: { type: 'string', description: 'AAAA-MM-DD o vacío' }, vencimiento: { type: 'string', description: 'AAAA-MM-DD o vacío' }, confianza: { type: 'string', enum: ['alta', 'media', 'baja'] } } }
+  baul: IA_REV_, frente: IA_REV_, rostro: IA_REV_,
+  vehiculo: { type: 'object', additionalProperties: false, required: ['chapa', 'pais', 'tipo', 'descripcion', 'personas_visibles', 'confianza', 'foto_ok', 'problema'], properties: { foto_ok: { type: 'boolean' }, problema: { type: 'string' }, chapa: { type: 'string', description: 'letras y números sin espacios; vacío si no se lee con seguridad' }, pais: { type: 'string', enum: ['PY', 'BR', 'AR', 'UY', 'BO', 'CL', 'PE', 'CO', 'EC', 'VE', 'MX', 'otro', 'ninguno'], description: 'país de la chapa' }, tipo: { type: 'string', enum: ['auto', 'camioneta', 'camion', 'moto', 'bicicleta', 'a_pie', 'tractor', 'otro'] }, descripcion: { type: 'string' }, personas_visibles: { type: 'integer', description: '-1 si no se puede contar' }, confianza: { type: 'string', enum: ['alta', 'media', 'baja'] } } },
+  ci: { type: 'object', additionalProperties: false, required: ['tipo_documento', 'numero', 'nombres', 'apellidos', 'nacimiento', 'vencimiento', 'confianza', 'foto_ok', 'problema'], properties: { foto_ok: { type: 'boolean' }, problema: { type: 'string' }, tipo_documento: { type: 'string', enum: ['cedula_py', 'cedula_extranjera', 'licencia', 'pasaporte', 'otro'] }, numero: { type: 'string' }, nombres: { type: 'string' }, apellidos: { type: 'string' }, nacimiento: { type: 'string', description: 'AAAA-MM-DD o vacío' }, vencimiento: { type: 'string', description: 'AAAA-MM-DD o vacío' }, confianza: { type: 'string', enum: ['alta', 'media', 'baja'] } } }
 };
 /** Pide la lectura a la IA. Devuelve { o: objeto leído | null, error: texto | '', crudo }.
  *  El modelo por defecto piensa antes de responder y ese razonamiento cuenta dentro de max_tokens: con un tope chico la
@@ -386,11 +391,14 @@ function iaFoto_(u, b) {
   exigirPortero_(u);
   const clase = String(b.clase || ''); const fotoId = guardarFoto_(String(b.mov_id || ''), clase, b.imagen);
   const r = { ok: true, foto: fotoId, clase: clase, ia: false, lectura: null };
-  const tipo = clase === 'vehiculo' ? 'vehiculo' : /^(ci|s?doc\d+)$/.test(clase) ? 'ci' : '';
+  // vehículo y cédula: se leen los datos; baúl, frente y rostro: solo se revisa que la foto sirva. En todas, la IA dice si la foto está bien sacada.
+  const tipo = clase === 'vehiculo' ? 'vehiculo' : clase === 'rostro' || si_(b.rostro) ? 'rostro' : /^(ci|s?doc\d+)$/.test(clase) ? 'ci' : clase === 'carga' || clase === 'baul' ? 'baul' : clase === 'salida' ? 'frente' : '';
   if (!tipo || !prop_('ANTHROPIC_API_KEY')) return r;
   const x = iaLeer_(tipo, String(b.imagen).replace(/^data:image\/jpeg;base64,/, ''));
   if (!x.o) { r.ia_error = x.error; console.error('porteria ia_foto ' + clase + ': ' + x.error + (x.crudo ? ' · ' + x.crudo : '')); return r; }
   r.ia = true; const o = x.o;
+  r.revision = { ok: o.foto_ok !== false, problema: o.foto_ok === false ? txt_(o.problema, 140) || 'la foto no sirve' : '', contenido: txt_(o.contenido, 100) };
+  if (tipo === 'baul' || tipo === 'frente' || tipo === 'rostro') return r;
   const conf = ['alta', 'media', 'baja'].indexOf(o.confianza) >= 0 ? o.confianza : 'media'; const nulo = v => v === null || v === undefined || /^(null|ninguno|no se lee|n\/a)$/i.test(String(v).trim()) ? '' : v;
   if (tipo === 'vehiculo') { const pv = ent_(o.personas_visibles, null); r.lectura = { chapa: normChapa_(nulo(o.chapa)), tipo: o.tipo === 'tractor' ? 'maquinaria' : CONFIG.TIPOS.indexOf(o.tipo) >= 0 ? o.tipo : '', descripcion: txt_(nulo(o.descripcion), 80), personas_visibles: pv !== null && pv >= 0 ? pv : null, pais: PAISES_CHAPA.indexOf(o.pais) >= 0 ? o.pais : '', confianza: conf }; }
   else r.lectura = { tipo_documento: txt_(o.tipo_documento, 30), numero: String(nulo(o.numero)).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20), nombres: txt_(nulo(o.nombres), 80), apellidos: txt_(nulo(o.apellidos), 80), nacimiento: /^\d{4}-\d{2}-\d{2}$/.test(String(o.nacimiento)) ? o.nacimiento : '', vencimiento: /^\d{4}-\d{2}-\d{2}$/.test(String(o.vencimiento)) ? o.vencimiento : '', confianza: conf };
@@ -457,7 +465,7 @@ function entrada_(u, b) {
       entrada_hora_tel: Number(m.hora_tel_ms) ? iso_(Number(m.hora_tel_ms)) : '', entrada_recibida_en: iso_(ahora),
       foto_vehiculo: fotoDe_(m, b.fotos, 'vehiculo'), foto_ci: fotoDe_(m, b.fotos, 'ci'), foto_carga: fotoDe_(m, b.fotos, 'carga'), app_version: txt_(b.appv, 12), reingreso: si_(m.reingreso) ? 'si' : '', foto_mini: '', chapa_pais: PAISES_CHAPA.indexOf(m.chapa_pais) >= 0 ? m.chapa_pais : ''
     };
-    const acomp = docs_(m.acompanantes, b.fotos, m.id, 'doc'); v.acompanantes = acomp.length ? JSON.stringify(acomp) : '';
+    const acomp = docs_(m.acompanantes, b.fotos, m.id, 'doc'); v.acompanantes = acomp.length ? JSON.stringify(acomp) : ''; iaRevision_(v, m.ia_revision);
     // Reingreso de un vehículo conocido: si es el mismo conductor, vale la foto de la cédula de la visita anterior.
     if (!v.foto_ci && v.reingreso && chapa && v.conductor_ci) { const ant = leer_('vehiculos').filas.filter(x => x.chapa === chapa)[0]; if (ant && ant.ultima_ci === v.conductor_ci && ant.ultima_foto_ci) v.foto_ci = ant.ultima_foto_ci; }
     if (lista && lista.tipo === 'observado') agregarAlerta_(v, 'chapa_observada');
@@ -499,7 +507,7 @@ function salida_(u, b) {
       const lista = chapaLista_(chapa); const fase = si_(p.fase_implementacion); const esPer = !!(lista && lista.tipo === 'periodico');
       // En fase de implementación es normal que salga quien entró antes de empezar a usar el app: se registra sin alerta.
       const n = { id: sid, estado: 'salio', periodico: esPer ? 'si' : '', fecha: dia_(ms), entrada_en: '', chapa: chapa, conductor_nombre: txt_(b.conductor_nombre, 120), conductor_ci: String(b.conductor_ci || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20), destino: '', motivo: fase ? 'Sin entrada (fase de implementación)' : '', tipo: CONFIG.TIPOS.indexOf(b.tipo) >= 0 ? b.tipo : 'otro', entrada_porton: '', salida_porton: porton, alertas: fase ? '' : 'salida_sin_entrada', sin_chapa: chapa ? '' : 'si', entrada_ms: '', salida_en: iso_(ms), salida_ms: String(ms), salida_por: u.nombre, salida_por_id: u.id, personas_salida: String(pers), salida_obs: txt_(b.salida_obs, 300), revisado: lista_(b.revisado).join(','), foto_salida: fotoSalida, foto_mini: '', app_version: txt_(b.appv, 12) };
-      { const ds = docs_(b.docs_salida, b.fotos, sid, 'sdoc'); n.docs_salida = ds.length ? JSON.stringify(ds) : ''; n.foto_baul = fotoDe_({ id: sid, foto_baul: b.foto_baul }, b.fotos, 'baul'); }
+      { const ds = docs_(b.docs_salida, b.fotos, sid, 'sdoc'); n.docs_salida = ds.length ? JSON.stringify(ds) : ''; n.foto_baul = fotoDe_({ id: sid, foto_baul: b.foto_baul }, b.fotos, 'baul'); iaRevision_(n, b.ia_revision); }
       if (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{100,16000}$/.test(String(b.mini || ''))) { try { n.foto_mini = guardarFoto_(sid, 'mini', b.mini); } catch (e) {} }
       nuevaFila_(n, ''); marcarProcesado_('sal_' + sid);
       if (!esPer && !fase && si_(p.aviso_novedades)) encolar_('novedad', n, ['salió un vehículo que no tenía entrada registrada', vehiculoTxt_(n), 'Salieron ' + pers + ' persona(s). ' + (n.conductor_nombre ? 'Conductor: ' + n.conductor_nombre + '. ' : '') + (n.salida_obs || 'Sin observaciones'), porton + ', ' + diaHora_(ms)], 'sinent');
@@ -517,6 +525,7 @@ function salida_(u, b) {
     if (excedido) { agregarAlerta_(v, v.destino === CONFIG.PASO ? 'paso_demora' : 'tiempo_excedido'); v.limite_min = String(lim);
       const completo = v.foto_salida && (v.foto_baul || !TIENE_BAUL_[v.tipo]) && ds.filter(d => d.foto || d.sin).length >= pers; v.protocolo = completo ? 'completo' : 'incompleto'; if (!completo) agregarAlerta_(v, 'protocolo_incompleto'); }
     if (ds.some(d => d.sin)) agregarAlerta_(v, 'sin_documento');
+    iaRevision_(v, b.ia_revision);
     // Con la lista completa de quienes entraron, una cédula que sale y no figura en la entrada queda marcada.
     { let ent = []; try { ent = JSON.parse(v.acompanantes || '[]'); } catch (e) {} const cis = ent.map(d => d.ci).concat([v.conductor_ci]).filter(Boolean);
       if (ent.length && ent.length + 1 >= ent_(v.personas, 0) && ds.some(d => d.ci && cis.indexOf(d.ci) < 0)) agregarAlerta_(v, 'documentos_no_coinciden'); }
@@ -545,6 +554,7 @@ function pasoPeriodico_(u, b) {
     if (v) { sentido = 'salida'; id = v.id; v.foto_baul = fotoDe_({ id: v.id, foto_baul: b.foto_baul }, b.fotos, 'baul'); v.estado = 'salio'; v.salida_en = iso_(ms); v.salida_ms = String(ms); v.salida_porton = porton; v.salida_por = u.nombre; v.salida_por_id = u.id; v.minutos = String(Math.max(0, Math.round((ms - Number(v.entrada_ms)) / 60000))); v.mini = ''; guardarMov_(v); }
     else { sentido = 'entrada'; id = pid; const ant = leer_('vehiculos').filas.filter(x => x.chapa === chapa)[0]; v = { id: pid, estado: 'adentro', periodico: 'si', fecha: dia_(ms), entrada_en: iso_(ms), chapa: chapa, conductor_nombre: txt_(lista.titular, 120), destino: CONFIG.ESTANCIAS.indexOf(lista.estancia) >= 0 ? lista.estancia : '', motivo: 'Periódico', motivo_detalle: txt_(lista.categoria, 40), tipo: veh || (ant && CONFIG.TIPOS.indexOf(ant.ultimo_tipo) >= 0 && ant.ultimo_tipo) || 'camioneta', foto_carga: fotoDe_({ id: pid, foto_baul: b.foto_baul }, b.fotos, 'baul'), descripcion: ant ? txt_(ant.ultima_descripcion, 80) : '', entrada_porton: porton, salida_porton: '', alertas: '', entrada_ms: String(ms), entrada_por: u.nombre, entrada_por_id: u.id, entrada_recibida_en: iso_(Date.now()), app_version: txt_(b.appv, 12) }; nuevaFila_(v, ''); }
     const t = leer_('vehiculos'); const ix = t.filas.filter(x => x.chapa === chapa)[0]; if (ix) { ix.ultimo_sentido = sentido; escribir_('vehiculos', ix); } else indiceVehiculo_(v, sentido);
+    if (txt_(b.ia_revision, 400)) { const w = vivoPorId_(id); if (w) { iaRevision_(w, b.ia_revision); guardarMov_(w); } }
     const r = { mov_id: id, sentido: sentido, titular: lista.titular || '', categoria: lista.categoria || '' };
     marcarProcesado_('pat_' + pid); const c = cache_(); if (c) try { c.put('pat_r_' + pid, JSON.stringify(r), 21600); } catch (e) {}
     subirRev_(); purgarVivo_(); log_(u, 'periodico_' + sentido, id, chapa + ' · ' + porton, b.appv);
@@ -616,6 +626,8 @@ function historial_(u, b) {
   return { ok: true, filas: filas, total: total, mas: total > saltar + hallados.length, hora: Date.now() };
 }
 const TIENE_BAUL_ = { auto: 1, camioneta: 1 }; // la foto del baúl se pide solo en auto o camioneta
+/** El portero registró igual una foto que la IA marcó como mal sacada: queda anotado y con alerta para revisar. */
+function iaRevision_(v, t) { t = txt_(t, 400); if (!t) return; v.ia_revision = v.ia_revision ? v.ia_revision + ' | ' + t : t; agregarAlerta_(v, 'foto_dudosa'); }
 function chapaCorregir_(u, b) {
   // El portero o el administrador corrigen la chapa mal anotada de un registro. Queda la chapa anterior, quién y cuándo.
   exigir_(u.rol === 'portero' || esAdmin_(u), 'Solo el portero o el administrador pueden corregir la chapa');

@@ -343,6 +343,23 @@ paso('avisos por tipo: cada usuario elige ingresos, salidas, de paso, tiempo lí
 }
 paso('chapa mal anotada: el portero y el administrador la corrigen; queda la anterior, quién y cuándo');
 
+/* revisión de las fotos por la IA: dice si cada foto sirve; registrada igual, queda marcada */
+{ const fPrev = E.fetch; const pedidos = [];
+  E.fetch = (url, o, reg) => { if (!/anthropic/.test(url)) return fPrev(url, o, reg); const t = reg.cuerpo.messages[0].content[1].text; pedidos.push(t);
+    const o2 = /BAÚL ABIERTO/.test(t) ? { foto_ok: false, problema: 'el baúl está cerrado', contenido: 'auto blanco de atrás' } : /CARA de una persona/.test(t) ? { foto_ok: true, problema: '', contenido: 'hombre de frente' } : /documento de identidad/.test(t) ? Object.assign({}, iaResp.ci, { foto_ok: false, problema: 'la cédula está cortada' }) : Object.assign({}, iaResp.vehiculo, { foto_ok: true, problema: '' });
+    return { code: 200, body: { content: [{ type: 'text', text: JSON.stringify(o2) }] } }; };
+  r = E.post({ accion: 'ia_foto', token: P2, clase: 'carga', mov_id: 'mrevision00001', imagen: JPG }); assert(r.ok && r.foto && r.revision && r.revision.ok === false && r.revision.problema === 'el baúl está cerrado', JSON.stringify(r)); assert(!r.lectura, 'el baúl no se lee, solo se revisa');
+  assert.strictEqual(E.fetches.filter(f => /anthropic/.test(f.url)).pop().cuerpo.output_config.format.schema.required.indexOf('foto_ok') >= 0, true);
+  r = E.post({ accion: 'ia_foto', token: P2, clase: 'sdoc1', rostro: true, mov_id: 'mrevision00001', imagen: JPG }); assert(r.ok && r.revision.ok === true && /CARA/.test(pedidos[pedidos.length - 1]), 'sin documento: se revisa la cara');
+  r = E.post({ accion: 'ia_foto', token: P2, clase: 'ci', mov_id: 'mrevision00001', imagen: JPG }); assert(r.ok && r.revision.ok === false && r.lectura && r.lectura.numero, 'la cédula se lee y además se revisa');
+  r = E.post({ accion: 'ia_foto', token: P2, clase: 'salida', mov_id: 'mrevision00001', imagen: JPG }); assert(r.ok && r.revision, 'el frente a la salida también se revisa');
+  const mr = mov({ chapa: 'REV 101', motivo: 'Visita', ia_revision: 'Registrado igual con fotos dudosas · baúl o carga: el baúl está cerrado' }); assert(E.post({ accion: 'entrada', token: P2, mov: mr, fotos: { vehiculo: JPG } }).ok);
+  const vr = E.tabla('vivo').filter(x => x.id === mr.id)[0]; assert(/foto_dudosa/.test(vr.alertas) && /el baúl está cerrado/.test(vr.ia_revision), vr.alertas + ' · ' + vr.ia_revision);
+  r = E.post({ accion: 'salida', token: P2, sal_id: id('s'), id: mr.id, personas_salida: 3, porton: 'Azotey', ia_revision: 'Salida registrada igual con fotos dudosas · frente: muy oscura' }); assert(r.ok);
+  const hr = E.tabla('movimientos_' + anio).filter(x => x.id === mr.id)[0]; assert(/frente: muy oscura/.test(hr.ia_revision) && /baúl está cerrado/.test(hr.ia_revision), 'se suman las dos');
+  E.fetch = fPrev; }
+paso('revisión de las fotos por la IA: baúl, frente, rostro y cédula; registrada igual, queda marcada como foto dudosa');
+
 /* token nuevo y baja */
 const uY = E.post({ accion: 'usuarios_lista', token: ADMIN }).usuarios.filter(u => u.nombre === 'Director Ypoti')[0];
 r = E.post({ accion: 'usuario_guardar', token: ADMIN, usuario: Object.assign({}, uY), nuevo_token: true }); assert(r.ok && r.token && r.token !== VY); assert(E.post({ accion: 'sync', token: VY }).sesion_invalida, 'el token viejo deja de valer'); assert(E.post({ accion: 'sync', token: r.token }).ok);

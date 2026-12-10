@@ -46,7 +46,7 @@ VISTAS.detalle = {
     const av = m.estado === 'adentro' ? avisosDe(m) : []; const al = String(m.alertas || '').split(',').filter(Boolean);
     return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button>' + cabeceraMov(m) +
       (m.estado === 'adentro' ? relojMov(m) : '<div class="card ' + (m.estado === 'anulado' ? 'bad' : 'flat') + ' center"><b>' + (m.estado === 'anulado' ? 'Registro anulado' : m.entrada_ms && m.salida_ms ? 'Estuvo ' + fmtMin((m.salida_ms - m.entrada_ms) / 60000) + ' adentro' : 'Salida sin entrada registrada') + '</b></div>') +
-      (al.length ? '<div class="chips">' + al.map(x => '<span class="tag ' + (x === 'sin_documento' || x === 'entrada_repetida' ? 'warn' : 'bad') + '">' + h(ALERTA_TXT[x] || x) + '</span>').join('') + '</div>' : '') +
+      (al.length ? '<div class="chips">' + al.map(x => '<span class="tag ' + (x === 'sin_documento' || x === 'entrada_repetida' || x === 'foto_dudosa' ? 'warn' : 'bad') + '">' + h(ALERTA_TXT[x] || x) + '</span>').join('') + '</div>' : '') +
       (av.length ? '<div class="card bad stack tight">' + av.map(x => '<div class="aviso">' + x + '</div>').join('') + '</div>' : '') + fichaMov(m, true) +
       (m._pend ? '<div class="card warn">Este registro todavía no se pudo enviar al servidor.</div>' : '') +
       (esPortero() && m.estado === 'adentro' ? '<button type="button" class="btn primary big" data-a="abrir-salida" data-id="' + h(m.id) + '">Registrar la salida</button>' : '') +
