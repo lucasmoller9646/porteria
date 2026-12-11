@@ -69,7 +69,7 @@ function fmtDur(ms, largo) {
   if (largo) return (d ? d + ' d ' : '') + dos(hh) + ' h ' + dos(mm) + ' min ' + dos(s) + ' s';
   return (d ? d + 'd ' : '') + dos(hh) + ':' + dos(mm) + ':' + dos(s);
 }
-function fmtMin(min) { min = Math.max(0, Math.round(min)); const d = Math.floor(min / 1440), hh = Math.floor((min % 1440) / 60), m = min % 60; return (d ? d + ' d ' : '') + (d || hh ? hh + ' h ' : '') + m + ' min'; }
+function fmtMin(min) { min = Math.max(0, Math.round(min)); const d = Math.floor(min / 1440), hh = Math.floor((min % 1440) / 60), m = min % 60; return [d ? d + ' d' : '', hh ? hh + ' h' : '', m || (!d && !hh) ? m + ' min' : ''].filter(Boolean).join(' '); }
 const ls = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
@@ -119,9 +119,12 @@ const porton = () => cfg.porton || (ses && ses.usuario && ses.usuario.porton) ||
 const PASO = () => D.config.paso;
 const limiteMs = () => (D.params.limite_paso_min || 40) * 60000;
 /* Tiempo que puede estar adentro: de paso, el límite de paso; a una estancia, el del motivo (0 = sin límite). Los periódicos no tienen. */
-const limiteMsDe = m => m.periodico === 'si' || !m.entrada_ms ? 0 : m.destino === PASO() ? limiteMs() : (Number((D.params.limites || {})[m.motivo]) || 0) * 60000;
+const limCamion = () => D.params.limite_camion_min === undefined ? 4320 : Number(D.params.limite_camion_min) || 0;
+const motivoLimite = m => m === 'Descarga de materia prima' ? 'Entrega o retiro de carga' : m;
+/** Límite de un registro con los límites vigentes: de paso; camión (cualquier motivo); si no, según el motivo. */
+const limiteMsDe = m => m.periodico === 'si' || !m.entrada_ms ? 0 : m.destino === PASO() ? limiteMs() : m.tipo === 'camion' ? limCamion() * 60000 : (Number((D.params.limites || {})[motivoLimite(m.motivo)]) || 0) * 60000;
 const excedido = m => { const l = limiteMsDe(m); return l > 0 && ahora() - m.entrada_ms > l; };
-const limiteTxt = m => m.destino === PASO() ? 'de paso: ' + D.params.limite_paso_min + ' min' : (m.motivo || 'visita') + ': ' + fmtMin(limiteMsDe(m) / 60000);
+const limiteTxt = m => m.destino === PASO() ? 'de paso: ' + fmtMin(D.params.limite_paso_min || 40) : (m.tipo === 'camion' ? 'camión' : m.motivo || 'visita') + ': ' + fmtMin(limiteMsDe(m) / 60000);
 const restricto = () => D.params.modo_restricto === true; // alta seguridad · cédula de todos los ocupantes
 const baulOn = () => D.params.baul_obligatorio !== false; // alta seguridad · foto del baúl (autos y camionetas)
 /* Índice de vehículos conocidos: lo manda el servidor de a poco y queda en el teléfono, para decidir al instante qué pantalla abrir. */

@@ -276,7 +276,7 @@ dl.datos .marca-e{--m:26px;margin-right:6px}
 <script>
 (function(){
 'use strict';
-const APP_VERSION = '1.13.0';
+const APP_VERSION = '1.14.0';
 const ZONA = 'America/Asuncion';
 const TIPOS = [['camioneta', 'Camioneta', '🛻'], ['auto', 'Auto', '🚗'], ['camion', 'Camión', '🚚'], ['moto', 'Moto', '🏍️'], ['bicicleta', 'Bicicleta', '🚲'], ['a_pie', 'A pie', '🚶'], ['maquinaria', 'Maquinaria agrícola', '🚜'], ['otro', 'Otro', '❔']];
 const TIPO = {}; TIPOS.forEach(t => TIPO[t[0]] = { txt: t[1], ico: t[2] });
@@ -345,7 +345,7 @@ function fmtDur(ms, largo) {
   if (largo) return (d ? d + ' d ' : '') + dos(hh) + ' h ' + dos(mm) + ' min ' + dos(s) + ' s';
   return (d ? d + 'd ' : '') + dos(hh) + ':' + dos(mm) + ':' + dos(s);
 }
-function fmtMin(min) { min = Math.max(0, Math.round(min)); const d = Math.floor(min / 1440), hh = Math.floor((min % 1440) / 60), m = min % 60; return (d ? d + ' d ' : '') + (d || hh ? hh + ' h ' : '') + m + ' min'; }
+function fmtMin(min) { min = Math.max(0, Math.round(min)); const d = Math.floor(min / 1440), hh = Math.floor((min % 1440) / 60), m = min % 60; return [d ? d + ' d' : '', hh ? hh + ' h' : '', m || (!d && !hh) ? m + ' min' : ''].filter(Boolean).join(' '); }
 const ls = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
@@ -395,9 +395,12 @@ const porton = () => cfg.porton || (ses && ses.usuario && ses.usuario.porton) ||
 const PASO = () => D.config.paso;
 const limiteMs = () => (D.params.limite_paso_min || 40) * 60000;
 /* Tiempo que puede estar adentro: de paso, el límite de paso; a una estancia, el del motivo (0 = sin límite). Los periódicos no tienen. */
-const limiteMsDe = m => m.periodico === 'si' || !m.entrada_ms ? 0 : m.destino === PASO() ? limiteMs() : (Number((D.params.limites || {})[m.motivo]) || 0) * 60000;
+const limCamion = () => D.params.limite_camion_min === undefined ? 4320 : Number(D.params.limite_camion_min) || 0;
+const motivoLimite = m => m === 'Descarga de materia prima' ? 'Entrega o retiro de carga' : m;
+/** Límite de un registro con los límites vigentes: de paso; camión (cualquier motivo); si no, según el motivo. */
+const limiteMsDe = m => m.periodico === 'si' || !m.entrada_ms ? 0 : m.destino === PASO() ? limiteMs() : m.tipo === 'camion' ? limCamion() * 60000 : (Number((D.params.limites || {})[motivoLimite(m.motivo)]) || 0) * 60000;
 const excedido = m => { const l = limiteMsDe(m); return l > 0 && ahora() - m.entrada_ms > l; };
-const limiteTxt = m => m.destino === PASO() ? 'de paso: ' + D.params.limite_paso_min + ' min' : (m.motivo || 'visita') + ': ' + fmtMin(limiteMsDe(m) / 60000);
+const limiteTxt = m => m.destino === PASO() ? 'de paso: ' + fmtMin(D.params.limite_paso_min || 40) : (m.tipo === 'camion' ? 'camión' : m.motivo || 'visita') + ': ' + fmtMin(limiteMsDe(m) / 60000);
 const restricto = () => D.params.modo_restricto === true; // alta seguridad · cédula de todos los ocupantes
 const baulOn = () => D.params.baul_obligatorio !== false; // alta seguridad · foto del baúl (autos y camionetas)
 /* Índice de vehículos conocidos: lo manda el servidor de a poco y queda en el teléfono, para decidir al instante qué pantalla abrir. */
@@ -958,7 +961,7 @@ const BL = {
   tipo: () => '<div id="blk-tipo" class="stack tight"><span class="lbl">Tipo</span><div class="chips">' + TIPOS.map(t => '<button type="button" class="chip' + (F.tipo === t[0] ? ' on' : '') + '" aria-pressed="' + (F.tipo === t[0]) + '" data-a="f-tipo" data-v="' + t[0] + '"><span aria-hidden="true">' + t[2] + '</span> ' + t[1] + '</button>').join('') + '</div></div>',
   desc: () => { const maq = F.tipo === 'maquinaria'; return '<div id="blk-desc">' + (maq || F.sinChapa ? '<label class="f"><span>' + (maq ? 'Qué máquina es' : 'Cómo es (para reconocerlo a la salida)') + '</span><input type="text" data-i="f" data-k="descripcion" maxlength="80" placeholder="' + (maq ? 'Tractor John Deere verde con rastra' : 'Bicicleta roja, moto negra…') + '" value="' + h(F.descripcion) + '"></label>' : '') + '</div>'; },
   destino: () => '<div id="blk-destino" class="stack tight"><span class="lbl">¿A dónde va?</span><div class="destinos">' + D.config.estancias.concat([PASO()]).map(d => '<button type="button" class="dest ' + (d === PASO() ? 'd-paso' : 'd-' + d + (marcaEst(d) ? ' conmarca' : '')) + (F.destino === d ? ' on' : '') + '" aria-pressed="' + (F.destino === d) + '" data-a="f-destino" data-v="' + h(d) + '">' + (d === PASO() ? 'Solo de paso' : marcaEst(d) + '<span>' + h(d) + '</span>') + '</button>').join('') + '</div>' +
-    (F.destino === PASO() ? '<div class="card flat"><div class="aviso info">De paso: tiene <b>' + D.params.limite_paso_min + ' minutos</b> para salir por cualquiera de los dos portones. Si no sale, se avisa a todos.</div></div>' : '') + '</div>',
+    (F.destino === PASO() ? '<div class="card flat"><div class="aviso info">De paso: tiene <b>' + fmtMin(D.params.limite_paso_min || 40) + '</b> para salir por cualquiera de los dos portones. Si no sale, se avisa a todos.</div></div>' : '') + '</div>',
   motivo: () => '<div id="blk-motivo" class="stack tight">' + (F.destino === PASO() ? '' : '<span class="lbl">Motivo</span><div class="chips">' + MOTIVOS().map(m => '<button type="button" class="chip' + (F.motivo === m ? ' on' : '') + '" aria-pressed="' + (F.motivo === m) + '" data-a="f-motivo" data-v="' + h(m) + '">' + h(m) + '</button>').join('') + '</div>') +
     '<label class="f"><span>' + (F.destino === PASO() ? 'Hacia dónde va (opcional)' : 'Detalle: a quién busca o qué viene a hacer') + '</span><input type="text" data-i="f" data-k="motivo_detalle" maxlength="200" value="' + h(F.motivo_detalle) + '"></label></div>',
   ci: () => '<div id="blk-ci" class="stack tight">' + (F.sin_documento ? BL.foto('rostro', 'Foto del rostro del conductor', 'No presentó documento: foto de la cara, de frente.') : BL.foto('ci', 'Cédula del conductor', 'Foto del frente de la cédula: los datos se leen solos.')) +
@@ -1012,7 +1015,7 @@ VISTAS.reingreso = {
       '<dl class="datos"><dt>Conductor</dt><dd><b>' + h(F.conductor_nombre) + '</b> · CI ' + h(F.conductor_ci) + '</dd><dt>Vehículo</dt><dd>' + h(t.txt) + (F.descripcion ? ' · ' + h(F.descripcion) : '') + '</dd><dt>Va a</dt><dd>' + (F.destino ? (paso ? '<span class="tag fill d-paso">Solo de paso</span>' : marcaEst(F.destino) + '<b>' + h(F.destino) + '</b>') : '<span class="tag warn">falta elegir</span>') + '</dd>' + (paso ? '' : '<dt>Motivo</dt><dd>' + (F.motivo ? h(F.motivo) + (F.motivo_detalle ? ' · ' + h(F.motivo_detalle) : '') : '<span class="tag warn">falta elegir</span>') + '</dd>') + '</dl>' +
       (fotoAnt || x.foto_ci ? '<div class="antes">' + (fotoAnt ? '<div><div class="img" data-foto="' + h(fotoAnt) + '"' + (x.foto_vehiculo ? ' data-a="ver-foto-id" data-id="' + h(x.foto_vehiculo) + '" role="button" tabindex="0" aria-label="Ver la foto de la última visita"' : '') + '>' + t.ico + '</div><span class="hint">El vehículo la última vez</span></div>' : '') + (x.foto_ci ? '<div><div class="img" data-foto="' + h(x.foto_ci) + '" data-a="ver-foto" role="button" tabindex="0" aria-label="Ver la cédula registrada">🪪</div><span class="hint">Cédula registrada</span></div>' : '') + '</div><p class="hint">Toque una foto para verla grande y compare con el vehículo y con quien maneja hoy.</p>' : '') +
       '<button type="button" class="btn" data-a="re-cambiar">Cambió algo: otro conductor, destino o motivo</button></div>' +
-      BL.personas() + BL.carga() + (paso ? '<div class="card flat"><div class="aviso info">De paso: tiene ' + D.params.limite_paso_min + ' minutos para salir.</div></div>' : '') +
+      BL.personas() + BL.carga() + (paso ? '<div class="card flat"><div class="aviso info">De paso: tiene ' + fmtMin(D.params.limite_paso_min || 40) + ' para salir.</div></div>' : '') +
       '<div id="f-faltan" role="alert"></div><button type="button" class="btn primary big stackb" data-a="f-registrar">Sí, todo igual: registrar la entrada<span class="sub">mismo conductor, mismo destino y motivo</span></button>' + esSalidaBtn() + '</div>';
   },
   alCambiar: () => VISTAS.entrada.alCambiar(),
@@ -1541,7 +1544,7 @@ ACC['ch-guardar'] = async () => {
 ACC['ch-borrar'] = async el => { if (!(await confirmar('¿Quitar la chapa ' + fmtChapa(el.dataset.chapa) + ' de la lista?', 'Quitar'))) return; try { aplicarEstado(await pedir({ accion: 'chapa_borrar', chapa: el.dataset.chapa })); toast('Chapa quitada'); pintar(true); } catch (e) { toast(e.message); } };
 
 /* ---------- parámetros ---------- */
-const PARAMS = [['limite_paso_min', 'Límite para los que van de paso', 'minutos', 'Pasado ese tiempo sin salir, el app alerta y se avisa por WhatsApp a todos.'], ['retencion_ci_dias', 'Guardar las fotos de cédulas', 'días', '0 = no se borran nunca. Con un número, se borran solas pasado ese plazo.']];
+const PARAMS = [['retencion_ci_dias', 'Guardar las fotos de cédulas', 'días', '0 = no se borran nunca. Con un número, se borran solas pasado ese plazo.']];
 const AVISOS = [['aviso_ingresos', 'Ingreso a una estancia', 'A los directores de esa estancia, cada vez que alguien entra con destino a ella.'], ['aviso_paso', 'De paso con demora', 'A todos, cuando un vehículo de paso supera el límite.'], ['aviso_novedades', 'Novedades', 'Tiempo límite superado, personas que no coinciden en la salida, salida sin entrada, chapa en observación.'], ['aviso_salidas', 'Cada salida', 'A los directores de la estancia, también cuando el vehículo sale.']];
 VISTAS.parametros = {
   html: () => { const p = D.params.todos || {}; const si = v => /^(si|sí|true|1)$/i.test(String(v));
@@ -1553,14 +1556,29 @@ VISTAS.parametros = {
       '<div class="card stack tight' + (baul ? ' bad' : '') + '"><label class="check" style="align-items:flex-start"><input type="checkbox" data-a="par-aviso" data-k="baul_obligatorio"' + (baul ? ' checked' : '') + '><span><b>Foto del baúl a la entrada y a la salida' + (baul ? ': encendida' : ': apagada') + '</b><br><span class="hint">Encendida: foto del baúl abierto (o de la carga) a la entrada y a la salida de todo <b>auto o camioneta</b>, incluidos los periódicos, menos los <b>directores</b>. No se pide a camiones, motos, bicicletas, a pie ni máquinas. Cuando un auto o camioneta supera su tiempo límite, la foto del baúl se pide igual, por protocolo.</span></span></label></div>' +
       '<div class="card stack tight' + (fase ? ' warn' : '') + '"><label class="check" style="align-items:flex-start"><input type="checkbox" data-a="par-aviso" data-k="fase_implementacion"' + (fase ? ' checked' : '') + '><span><b>Fase de implementación' + (fase ? ': encendida' : ': apagada') + '</b><br><span class="hint">Encendida: se puede registrar la salida de un vehículo que no tiene entrada, o la entrada de uno que figuraba adentro, sin que genere alerta ni aviso. Sirve mientras se empieza a usar el app. Apagada: cada uno de esos casos queda con alerta y se avisa a los directores.</span></span></label></div>' +
       PARAMS.map(x => '<form class="card stack tight" data-s="par-guardar" data-k="' + x[0] + '"><label class="f"><span>' + x[1] + ' (' + x[2] + ')</span><div class="row nw"><input type="number" inputmode="numeric" min="0" step="1" name="v" value="' + h(p[x[0]]) + '"><button type="submit" class="btn auto" style="flex:0 0 auto">Guardar</button></div><span class="hint">' + x[3] + '</span></label></form>').join('') +
-      '<form class="card stack tight" data-s="par-limites"><h3>Tiempo límite por motivo de la visita</h3><p class="hint">En minutos (60 = 1 hora, 480 = 8 horas); 0 = sin límite. Cuando una visita supera su límite queda en alerta, se avisa a los directores de la estancia y, a la salida, el protocolo es obligatorio: cédula de todos, foto del frente del vehículo y, si es auto o camioneta, foto del baúl abierto.</p>' +
-      MOTIVOS().map((m, i) => '<label class="f"><span>' + h(m) + '</span><input type="number" inputmode="numeric" min="0" step="1" name="m' + i + '" value="' + h(lims[m] || 0) + '"></label>').join('') + '<button type="submit" class="btn primary">Guardar los límites</button></form>' +
+      '<form class="card stack tight" data-s="par-limites"><h3>Tiempo límite (en horas)</h3><p class="hint">Se cargan en <b>horas</b>; se puede usar decimal (0,5 = media hora); 0 = sin límite. El camión tiene su propio límite, cualquiera sea el motivo; los demás vehículos se miden por el motivo de la visita. Cuando alguien supera su límite queda en alerta, se avisa a los directores de la estancia y, a la salida, el protocolo es obligatorio: cédula de todos, foto del frente del vehículo y, si es auto o camioneta, foto del baúl abierto.</p><p class="hint">Al guardar se vuelven a medir <b>todos los que están adentro</b> con los límites nuevos: se quita la alerta a los que ya no están pasados y se alerta (y avisa) a los que ahora sí lo están.</p>' +
+      campoHoras('lc', 'Camión (cualquier motivo)', D.params.limite_camion_min === undefined ? 4320 : D.params.limite_camion_min) + campoHoras('lp', 'De paso (para salir por el otro portón)', D.params.limite_paso_min || 40, 'Pasado ese tiempo sin salir, se avisa a todos.') +
+      MOTIVOS_LIMITE().map((m, i) => campoHoras('m' + i, m === 'Entrega o retiro de carga' ? m + ' (también descarga de materia prima fuera de camión)' : m, lims[m] || 0)).join('') + '<button type="submit" class="btn primary">Guardar los límites</button></form>' +
       '<h3>Avisos por WhatsApp</h3><div class="card stack tight">' + AVISOS.map(x => '<label class="check" style="align-items:flex-start"><input type="checkbox" data-a="par-aviso" data-k="' + x[0] + '"' + (si(p[x[0]]) ? ' checked' : '') + '><span><b>' + x[1] + '</b><br><span class="hint">' + x[2] + '</span></span></label>').join('') + '</div></div>'; }
 };
 async function guardarParam(k, v) { try { aplicarEstado(await pedir({ accion: 'param_guardar', clave: k, valor: v })); toast('Guardado'); } catch (e) { toast(e.message, 5000); pintar(true); } }
 ACC['par-guardar'] = f => guardarParam(f.dataset.k, f.elements.v.value);
 ACC['par-aviso'] = async el => { await guardarParam(el.dataset.k, el.checked ? 'si' : 'no'); if (el.dataset.k === 'fase_implementacion' || el.dataset.k === 'modo_restricto' || el.dataset.k === 'baul_obligatorio') pintar(true); };
-ACC['par-limites'] = async f => { const o = {}; MOTIVOS().forEach((m, i) => { o[m] = Number(f.elements['m' + i].value) || 0; }); await guardarParam('limites_motivo', JSON.stringify(o)); pintar(true); };
+/* Límites: se cargan en horas (con decimales) y se guardan en minutos. */
+const MOTIVOS_LIMITE = () => MOTIVOS().filter(m => m !== 'Descarga de materia prima');
+const horasTxt = min => { const hs = (Number(min) || 0) / 60; return String(Math.round(hs * 100) / 100); };
+const campoHoras = (n, et, min, ayuda) => '<label class="f"><span>' + h(et) + '</span><div class="row nw"><input type="text" inputmode="decimal" name="' + n + '" value="' + h(horasTxt(min)) + '" autocomplete="off"><span class="muted" style="flex:0 0 auto">horas</span></div>' + (ayuda ? '<span class="hint">' + ayuda + '</span>' : '') + '</label>';
+const aMin = (v, et) => { const t = String(v || '').trim().replace(',', '.'); const n = t === '' ? 0 : Number(t); if (!isFinite(n) || n < 0) throw new Error('«' + et + '»: escriba las horas con números'); return Math.round(n * 60); };
+ACC['par-limites'] = async f => {
+  let cuerpo;
+  try { const o = {}; MOTIVOS_LIMITE().forEach((m, i) => { o[m] = aMin(f.elements['m' + i].value, m); }); o['Descarga de materia prima'] = o['Entrega o retiro de carga'];
+    cuerpo = { accion: 'limites_guardar', camion_min: aMin(f.elements.lc.value, 'Camión'), paso_min: aMin(f.elements.lp.value, 'De paso'), motivos: o };
+    if (cuerpo.paso_min < 1) throw new Error('«De paso»: tiene que ser de al menos 1 minuto (0,02 horas)'); } catch (e) { return toast(e.message, 5000); }
+  const b = $('button[type=submit]', f); if (b) b.disabled = true;
+  try { const r = await pedir(cuerpo); aplicarEstado(r); const n = r.reevaluados || {}; toast('Límites guardados. Se reevaluaron los que están adentro' + (n.quitadas || n.nuevas ? ': ' + [n.quitadas ? n.quitadas + ' ya no están pasados' : '', n.nuevas ? n.nuevas + ' ahora superan su límite' : ''].filter(Boolean).join(', ') : '') + '.', 6000); }
+  catch (e) { toast(e.message, 5000); }
+  pintar(true);
+};
 
 /* ---------- WhatsApp ---------- */
 let WA = null;

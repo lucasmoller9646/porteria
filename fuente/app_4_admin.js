@@ -132,7 +132,7 @@ ACC['ch-guardar'] = async () => {
 ACC['ch-borrar'] = async el => { if (!(await confirmar('¿Quitar la chapa ' + fmtChapa(el.dataset.chapa) + ' de la lista?', 'Quitar'))) return; try { aplicarEstado(await pedir({ accion: 'chapa_borrar', chapa: el.dataset.chapa })); toast('Chapa quitada'); pintar(true); } catch (e) { toast(e.message); } };
 
 /* ---------- parámetros ---------- */
-const PARAMS = [['limite_paso_min', 'Límite para los que van de paso', 'minutos', 'Pasado ese tiempo sin salir, el app alerta y se avisa por WhatsApp a todos.'], ['retencion_ci_dias', 'Guardar las fotos de cédulas', 'días', '0 = no se borran nunca. Con un número, se borran solas pasado ese plazo.']];
+const PARAMS = [['retencion_ci_dias', 'Guardar las fotos de cédulas', 'días', '0 = no se borran nunca. Con un número, se borran solas pasado ese plazo.']];
 const AVISOS = [['aviso_ingresos', 'Ingreso a una estancia', 'A los directores de esa estancia, cada vez que alguien entra con destino a ella.'], ['aviso_paso', 'De paso con demora', 'A todos, cuando un vehículo de paso supera el límite.'], ['aviso_novedades', 'Novedades', 'Tiempo límite superado, personas que no coinciden en la salida, salida sin entrada, chapa en observación.'], ['aviso_salidas', 'Cada salida', 'A los directores de la estancia, también cuando el vehículo sale.']];
 VISTAS.parametros = {
   html: () => { const p = D.params.todos || {}; const si = v => /^(si|sí|true|1)$/i.test(String(v));
@@ -144,14 +144,29 @@ VISTAS.parametros = {
       '<div class="card stack tight' + (baul ? ' bad' : '') + '"><label class="check" style="align-items:flex-start"><input type="checkbox" data-a="par-aviso" data-k="baul_obligatorio"' + (baul ? ' checked' : '') + '><span><b>Foto del baúl a la entrada y a la salida' + (baul ? ': encendida' : ': apagada') + '</b><br><span class="hint">Encendida: foto del baúl abierto (o de la carga) a la entrada y a la salida de todo <b>auto o camioneta</b>, incluidos los periódicos, menos los <b>directores</b>. No se pide a camiones, motos, bicicletas, a pie ni máquinas. Cuando un auto o camioneta supera su tiempo límite, la foto del baúl se pide igual, por protocolo.</span></span></label></div>' +
       '<div class="card stack tight' + (fase ? ' warn' : '') + '"><label class="check" style="align-items:flex-start"><input type="checkbox" data-a="par-aviso" data-k="fase_implementacion"' + (fase ? ' checked' : '') + '><span><b>Fase de implementación' + (fase ? ': encendida' : ': apagada') + '</b><br><span class="hint">Encendida: se puede registrar la salida de un vehículo que no tiene entrada, o la entrada de uno que figuraba adentro, sin que genere alerta ni aviso. Sirve mientras se empieza a usar el app. Apagada: cada uno de esos casos queda con alerta y se avisa a los directores.</span></span></label></div>' +
       PARAMS.map(x => '<form class="card stack tight" data-s="par-guardar" data-k="' + x[0] + '"><label class="f"><span>' + x[1] + ' (' + x[2] + ')</span><div class="row nw"><input type="number" inputmode="numeric" min="0" step="1" name="v" value="' + h(p[x[0]]) + '"><button type="submit" class="btn auto" style="flex:0 0 auto">Guardar</button></div><span class="hint">' + x[3] + '</span></label></form>').join('') +
-      '<form class="card stack tight" data-s="par-limites"><h3>Tiempo límite por motivo de la visita</h3><p class="hint">En minutos (60 = 1 hora, 480 = 8 horas); 0 = sin límite. Cuando una visita supera su límite queda en alerta, se avisa a los directores de la estancia y, a la salida, el protocolo es obligatorio: cédula de todos, foto del frente del vehículo y, si es auto o camioneta, foto del baúl abierto.</p>' +
-      MOTIVOS().map((m, i) => '<label class="f"><span>' + h(m) + '</span><input type="number" inputmode="numeric" min="0" step="1" name="m' + i + '" value="' + h(lims[m] || 0) + '"></label>').join('') + '<button type="submit" class="btn primary">Guardar los límites</button></form>' +
+      '<form class="card stack tight" data-s="par-limites"><h3>Tiempo límite (en horas)</h3><p class="hint">Se cargan en <b>horas</b>; se puede usar decimal (0,5 = media hora); 0 = sin límite. El camión tiene su propio límite, cualquiera sea el motivo; los demás vehículos se miden por el motivo de la visita. Cuando alguien supera su límite queda en alerta, se avisa a los directores de la estancia y, a la salida, el protocolo es obligatorio: cédula de todos, foto del frente del vehículo y, si es auto o camioneta, foto del baúl abierto.</p><p class="hint">Al guardar se vuelven a medir <b>todos los que están adentro</b> con los límites nuevos: se quita la alerta a los que ya no están pasados y se alerta (y avisa) a los que ahora sí lo están.</p>' +
+      campoHoras('lc', 'Camión (cualquier motivo)', D.params.limite_camion_min === undefined ? 4320 : D.params.limite_camion_min) + campoHoras('lp', 'De paso (para salir por el otro portón)', D.params.limite_paso_min || 40, 'Pasado ese tiempo sin salir, se avisa a todos.') +
+      MOTIVOS_LIMITE().map((m, i) => campoHoras('m' + i, m === 'Entrega o retiro de carga' ? m + ' (también descarga de materia prima fuera de camión)' : m, lims[m] || 0)).join('') + '<button type="submit" class="btn primary">Guardar los límites</button></form>' +
       '<h3>Avisos por WhatsApp</h3><div class="card stack tight">' + AVISOS.map(x => '<label class="check" style="align-items:flex-start"><input type="checkbox" data-a="par-aviso" data-k="' + x[0] + '"' + (si(p[x[0]]) ? ' checked' : '') + '><span><b>' + x[1] + '</b><br><span class="hint">' + x[2] + '</span></span></label>').join('') + '</div></div>'; }
 };
 async function guardarParam(k, v) { try { aplicarEstado(await pedir({ accion: 'param_guardar', clave: k, valor: v })); toast('Guardado'); } catch (e) { toast(e.message, 5000); pintar(true); } }
 ACC['par-guardar'] = f => guardarParam(f.dataset.k, f.elements.v.value);
 ACC['par-aviso'] = async el => { await guardarParam(el.dataset.k, el.checked ? 'si' : 'no'); if (el.dataset.k === 'fase_implementacion' || el.dataset.k === 'modo_restricto' || el.dataset.k === 'baul_obligatorio') pintar(true); };
-ACC['par-limites'] = async f => { const o = {}; MOTIVOS().forEach((m, i) => { o[m] = Number(f.elements['m' + i].value) || 0; }); await guardarParam('limites_motivo', JSON.stringify(o)); pintar(true); };
+/* Límites: se cargan en horas (con decimales) y se guardan en minutos. */
+const MOTIVOS_LIMITE = () => MOTIVOS().filter(m => m !== 'Descarga de materia prima');
+const horasTxt = min => { const hs = (Number(min) || 0) / 60; return String(Math.round(hs * 100) / 100); };
+const campoHoras = (n, et, min, ayuda) => '<label class="f"><span>' + h(et) + '</span><div class="row nw"><input type="text" inputmode="decimal" name="' + n + '" value="' + h(horasTxt(min)) + '" autocomplete="off"><span class="muted" style="flex:0 0 auto">horas</span></div>' + (ayuda ? '<span class="hint">' + ayuda + '</span>' : '') + '</label>';
+const aMin = (v, et) => { const t = String(v || '').trim().replace(',', '.'); const n = t === '' ? 0 : Number(t); if (!isFinite(n) || n < 0) throw new Error('«' + et + '»: escriba las horas con números'); return Math.round(n * 60); };
+ACC['par-limites'] = async f => {
+  let cuerpo;
+  try { const o = {}; MOTIVOS_LIMITE().forEach((m, i) => { o[m] = aMin(f.elements['m' + i].value, m); }); o['Descarga de materia prima'] = o['Entrega o retiro de carga'];
+    cuerpo = { accion: 'limites_guardar', camion_min: aMin(f.elements.lc.value, 'Camión'), paso_min: aMin(f.elements.lp.value, 'De paso'), motivos: o };
+    if (cuerpo.paso_min < 1) throw new Error('«De paso»: tiene que ser de al menos 1 minuto (0,02 horas)'); } catch (e) { return toast(e.message, 5000); }
+  const b = $('button[type=submit]', f); if (b) b.disabled = true;
+  try { const r = await pedir(cuerpo); aplicarEstado(r); const n = r.reevaluados || {}; toast('Límites guardados. Se reevaluaron los que están adentro' + (n.quitadas || n.nuevas ? ': ' + [n.quitadas ? n.quitadas + ' ya no están pasados' : '', n.nuevas ? n.nuevas + ' ahora superan su límite' : ''].filter(Boolean).join(', ') : '') + '.', 6000); }
+  catch (e) { toast(e.message, 5000); }
+  pintar(true);
+};
 
 /* ---------- WhatsApp ---------- */
 let WA = null;

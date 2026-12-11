@@ -42,7 +42,7 @@
  * Actualización: pegar el archivo nuevo, guardar, ejecutar "instalar" (agrega hojas y columnas nuevas sin tocar los
  *   datos) y Implementar › Administrar implementaciones › lápiz › Versión "Nueva versión" › Implementar.
  */
-const VERSION = '1.13.0';
+const VERSION = '1.14.0';
 const CONFIG = {
   FOLDER_ID: '',           // vacío = se crea sola la carpeta CARPETA_NOMBRE en "Mi unidad" (el id queda en Propiedades)
   CARPETA_NOMBRE: 'Portería Arroyito-Azotey (base de datos)',
@@ -81,7 +81,8 @@ const PARAMETROS_INICIALES = [
   ['fase_implementacion', 'si', 'Fase de implementación: una salida sin entrada (o una entrada de quien figuraba adentro) se registra sin alerta ni aviso'],
   ['modo_restricto', 'no', 'Alta seguridad · cédulas: a la entrada y a la salida se fotografía la cédula de TODOS los ocupantes (no solo del conductor)'],
   ['baul_obligatorio', 'si', 'Alta seguridad · baúl: foto del baúl abierto a la entrada y a la salida de autos y camionetas (menos los directores)'],
-  ['limite_paso_min', '40', 'Minutos que tiene un vehículo "de paso" para salir antes de la alerta'],
+  ['limite_paso_min', '40', 'Minutos que tiene un vehículo "de paso" para salir antes de la alerta (en el app se carga en horas)'],
+  ['limite_camion_min', '4320', 'Tiempo límite de un camión, cualquiera sea el motivo (minutos; en el app se carga en horas; 4320 = 72 horas)'],
   ['limites_motivo', JSON.stringify({ 'Trabajo': 720, 'Proveedor o servicio': 240, 'Descarga de materia prima': 180, 'Entrega o retiro de carga': 180, 'Visita': 480, 'Paseo o conocer': 240, 'Vecino': 720, 'Otro': 240 }), 'Tiempo límite (minutos) por motivo de la visita; 0 = sin límite. Al superarlo hay alerta y protocolo de salida'],
   ['aviso_ingresos', 'si', 'WhatsApp a los directores de la estancia cada vez que alguien ingresa con destino a ella'],
   ['aviso_paso', 'si', 'WhatsApp a todos cuando un vehículo de paso supera el límite'],
@@ -128,6 +129,7 @@ function despachar_(b) {
     case 'chapa_guardar': return chapaGuardar_(u, b);
     case 'chapa_borrar': return chapaBorrar_(u, b);
     case 'param_guardar': return paramGuardar_(u, b);
+    case 'limites_guardar': return limitesGuardar_(u, b);
     case 'whatsapp_estado': return whatsappEstado_(u, b);
     case 'whatsapp_prueba': return whatsappPrueba_(u, b);
   }
@@ -228,7 +230,12 @@ function parametros_() { const o = {}; PARAMETROS_INICIALES.forEach(p => o[p[0]]
 function limitePaso_() { const n = ent_(parametros_().limite_paso_min, 40); return n > 0 ? n : 40; }
 function limites_(p) { let o = {}; try { o = JSON.parse((p || parametros_()).limites_motivo || '{}') || {}; } catch (e) { o = {}; } const r = {}; CONFIG.MOTIVOS.forEach(m => { const n = ent_(o[m], 0); r[m] = n > 0 ? n : 0; }); return r; }
 /** Minutos que puede estar adentro según a qué vino (0 = sin límite). Los periódicos no tienen límite. */
-function limiteMov_(v, p) { if (si_(v.periodico) || !Number(v.entrada_ms)) return 0; if (v.destino === CONFIG.PASO) return limitePaso_(); return limites_(p)[v.motivo] || 0; }
+/** Motivos con límite propio: la descarga de materia prima la hacen camiones (límite del camión); en otro vehículo usa el de "Entrega o retiro de carga". */
+const MOTIVO_LIMITE_ = m => m === 'Descarga de materia prima' ? 'Entrega o retiro de carga' : m;
+const MOTIVOS_LIMITE_ = () => CONFIG.MOTIVOS.filter(m => MOTIVO_LIMITE_(m) === m);
+function limiteCamion_(p) { const n = ent_((p || parametros_()).limite_camion_min, 4320); return n >= 0 ? n : 4320; }
+/** Minutos de límite de un registro: de paso; camión (cualquier motivo); si no, según el motivo. Se calcula siempre con los límites vigentes. */
+function limiteMov_(v, p) { p = p || parametros_(); if (si_(v.periodico) || !Number(v.entrada_ms)) return 0; if (v.destino === CONFIG.PASO) return limitePaso_(); if (v.tipo === 'camion') return limiteCamion_(p); return limites_(p)[MOTIVO_LIMITE_(v.motivo)] || 0; }
 function rev_() { return prop_('REV') || '0'; }
 function subirRev_() { const r = String(Date.now()); setProp_('REV', r); return r; }
 
@@ -276,7 +283,7 @@ function estado_(u, b, forzar) {
   if (!forzar && String(b.rev || '') === rev) { base.igual = true; return base; }
   base.vivo = leer_('vivo').filas.map(vivoPub_);
   base.chapas = u.rol === 'visor' ? [] : leer_('chapas').filas.filter(c => si_(c.activo)).map(c => ({ chapa: c.chapa, tipo: c.tipo, categoria: c.categoria, titular: c.titular, estancia: c.estancia, hasta: String(c.hasta || '').slice(0, 10), nota: c.nota, vehiculo: c.vehiculo || '' }));
-  const p = parametros_(); base.params = { limite_paso_min: limitePaso_(), limites: limites_(p), modo_restricto: si_(p.modo_restricto), baul_obligatorio: p.baul_obligatorio === undefined || p.baul_obligatorio === '' ? true : si_(p.baul_obligatorio), fase_implementacion: si_(p.fase_implementacion), todos: esAdmin_(u) ? p : undefined };
+  const p = parametros_(); base.params = { limite_paso_min: limitePaso_(), limite_camion_min: limiteCamion_(p), limites: limites_(p), modo_restricto: si_(p.modo_restricto), baul_obligatorio: p.baul_obligatorio === undefined || p.baul_obligatorio === '' ? true : si_(p.baul_obligatorio), fase_implementacion: si_(p.fase_implementacion), todos: esAdmin_(u) ? p : undefined };
   base.config = { estancias: CONFIG.ESTANCIAS, paso: CONFIG.PASO, portones: CONFIG.PORTONES, categorias: CONFIG.CATEGORIAS, motivos: CONFIG.MOTIVOS, hoy: dia_(Date.now()), ia: !!prop_('ANTHROPIC_API_KEY') };
   // Vehículos conocidos: el teléfono guarda el índice y decide solo, sin esperar al servidor. Va solo lo que cambió desde la última vez.
   if (u.rol === 'portero') { const vd = Number(b.vd) || 0; base.veh = leer_('vehiculos').filas.filter(x => (Number(x.actualizado_ms) || 1) > vd).sort((a, c) => (Number(c.actualizado_ms) || 1) - (Number(a.actualizado_ms) || 1)).slice(0, 3000).map(vehPub_); }
@@ -734,6 +741,35 @@ function chapaBorrar_(u, b) {
     return estado_(u, b, true);
   });
 }
+/** Límites de tiempo (camión, de paso y por motivo) de una sola vez; después se reevalúan todos los que están adentro. */
+function limitesGuardar_(u, b) {
+  exigirAdmin_(u);
+  const num = (x, msj) => { const n = ent_(x, null); exigir_(n !== null && n >= 0 && n <= 100000, msj); return n; };
+  const paso = num(b.paso_min, 'El límite de los que van de paso no es válido'); exigir_(paso >= 1, 'El límite de los que van de paso tiene que ser de al menos 1 minuto');
+  const cam = num(b.camion_min, 'El límite del camión no es válido');
+  const o = b.motivos && typeof b.motivos === 'object' ? b.motivos : {}; const ant = limites_(); const r = {};
+  CONFIG.MOTIVOS.forEach(m => { r[m] = o[m] === undefined ? ant[m] || 0 : num(o[m], 'El límite de «' + m + '» no es válido'); });
+  return conCandado_(() => {
+    const t = leer_('parametros');
+    [['limite_paso_min', String(paso)], ['limite_camion_min', String(cam)], ['limites_motivo', JSON.stringify(r)]].forEach(kv => {
+      const f = t.filas.filter(x => x.clave === kv[0])[0];
+      if (f) { f.valor = kv[1]; escribir_('parametros', f); } else agregar_('parametros', { clave: kv[0], valor: kv[1], descripcion: PARAMETROS_INICIALES.filter(p => p[0] === kv[0])[0][2] });
+    });
+    delete TABLAS_.parametros; const n = reevaluarLimites_();
+    subirRev_(); proxPaso_(); log_(u, 'limites_guardar', '', 'paso ' + paso + ' · camión ' + cam + ' · ' + JSON.stringify(r) + ' · reevaluados ' + n.quitadas + '/' + n.nuevas, b.appv);
+    return Object.assign(estado_(u, b, true), { reevaluados: n });
+  });
+}
+/** Con límites nuevos, los que están adentro se vuelven a medir: si dejaron de estar pasados se les quita la alerta; los que ahora pasan su límite se alertan (y avisan) ya. */
+function reevaluarLimites_() {
+  const p = parametros_(), ahora = Date.now(); let quitadas = 0;
+  leer_('vivo').filas.forEach(v => {
+    if (v.estado !== 'adentro' || !v.alerta_paso_en) return;
+    const lim = limiteMov_(v, p); if (lim && (ahora - Number(v.entrada_ms)) / 60000 >= lim) { if (String(lim) !== String(v.limite_min)) { v.limite_min = String(lim); guardarMov_(v); } return; }
+    v.alerta_paso_en = ''; v.limite_min = ''; v.alertas = lista_(v.alertas).filter(a => a !== 'tiempo_excedido' && a !== 'paso_demora').join(','); guardarMov_(v); quitadas++;
+  });
+  return { quitadas: quitadas, nuevas: revisarPaso_() };
+}
 function paramGuardar_(u, b) {
   exigirAdmin_(u); const clave = String(b.clave || ''); const def = PARAMETROS_INICIALES.filter(p => p[0] === clave)[0]; exigir_(def, 'parámetro desconocido');
   let valor = txt_(b.valor, clave === 'limites_motivo' ? 600 : 40);
@@ -743,7 +779,8 @@ function paramGuardar_(u, b) {
   return conCandado_(() => {
     const f = leer_('parametros').filas.filter(x => x.clave === clave)[0];
     if (f) { f.valor = valor; escribir_('parametros', f); } else agregar_('parametros', { clave: clave, valor: valor, descripcion: def[2] });
-    delete TABLAS_.parametros; subirRev_(); proxPaso_(); log_(u, 'param_guardar', clave, valor, b.appv);
+    delete TABLAS_.parametros; if (clave === 'limites_motivo' || clave === 'limite_paso_min' || clave === 'limite_camion_min') reevaluarLimites_();
+    subirRev_(); proxPaso_(); log_(u, 'param_guardar', clave, valor, b.appv);
     return estado_(u, b, true);
   });
 }
@@ -820,7 +857,7 @@ function revisarPaso_() {
     const paso = v.destino === CONFIG.PASO;
     v.alerta_paso_en = iso_(ahora); v.limite_min = String(lim); agregarAlerta_(v, paso ? 'paso_demora' : 'tiempo_excedido'); guardarMov_(v); n++;
     if (paso) { if (si_(p.aviso_paso)) encolar_('alerta_paso', v, [duracionTxt_(min), String(lim), vehiculoTxt_(v), personasTxt_(v), v.entrada_porton + ', ' + diaHora_(Number(v.entrada_ms))], 'paso'); }
-    else if (si_(p.aviso_novedades)) encolar_('novedad', v, ['superó el tiempo límite de su visita a ' + v.destino + ' (' + v.motivo + ': ' + duracionTxt_(lim) + ') y sigue adentro', vehiculoTxt_(v), 'Lleva ' + duracionTxt_(min) + ' adentro. ' + personasTxt_(v) + '. A la salida se le pide el protocolo completo', v.entrada_porton + ', ' + diaHora_(Number(v.entrada_ms))], 'tiempo', 'tiempo');
+    else if (si_(p.aviso_novedades)) encolar_('novedad', v, ['superó el tiempo límite de su visita a ' + v.destino + ' (' + (v.tipo === 'camion' ? 'límite del camión' : v.motivo) + ': ' + duracionTxt_(lim) + ') y sigue adentro', vehiculoTxt_(v), 'Lleva ' + duracionTxt_(min) + ' adentro. ' + personasTxt_(v) + '. A la salida se le pide el protocolo completo', v.entrada_porton + ', ' + diaHora_(Number(v.entrada_ms))], 'tiempo', 'tiempo');
   });
   if (n) subirRev_(); proxPaso_(); return n;
 }

@@ -130,6 +130,7 @@ r = E.post({ accion: 'salida', token: P2, sal_id: id('s'), chapa: 'PAS505', pers
 r = E.post({ accion: 'param_guardar', token: ADMIN, clave: 'limite_paso_min', valor: '10' }); assert(r.ok && r.params.limite_paso_min === 10); assert(!E.post({ accion: 'param_guardar', token: P1, clave: 'limite_paso_min', valor: '5' }).ok); assert(!E.post({ accion: 'param_guardar', token: ADMIN, clave: 'limite_paso_min', valor: '0' }).ok);
 const m6 = mov({ chapa: 'PAS 606', destino: 'De paso', motivo: 'De paso' }); E.post({ accion: 'entrada', token: P1, mov: m6, fotos: { vehiculo: JPG } }); E.avanzar(11 * 60000); E.ejecutar('tic'); assert.strictEqual(E.tabla('whatsapp').filter(w => w.mov_id === m6.id).length, 4);
 E.post({ accion: 'param_guardar', token: ADMIN, clave: 'limite_paso_min', valor: '40' });
+{ const v6 = E.tabla('vivo').filter(x => x.id === m6.id)[0]; assert(v6.estado === 'adentro' && v6.alertas === '' && !v6.alerta_paso_en, 'con el límite nuevo se reevalúa: ya no está pasado'); }
 paso('de paso: alerta única al pasar el límite (a todos), sin alerta si sale a tiempo, límite configurable');
 
 /* carga sin señal: la hora del hecho es la del teléfono, corregida por el reloj */
@@ -209,7 +210,7 @@ r = E.post({ accion: 'historial', token: VY }); const total = r.total; assert(r.
 r = E.post({ accion: 'historial', token: VY, destino: 'Itavera' }); assert(r.filas.length >= 2 && r.filas.every(f => f.destino === 'Itavera'));
 r = E.post({ accion: 'historial', token: VY, q: 'pérez' }); assert(r.filas.length >= 2 && r.filas.every(f => /PÉREZ/i.test(f.conductor_nombre)));
 r = E.post({ accion: 'historial', token: VY, q: '4123456', periodico: 'no' }); assert(r.filas.length >= 1 && r.filas.every(f => f.conductor_ci === '4123456'));
-r = E.post({ accion: 'historial', token: VY, alerta: 'paso_demora' }); assert.strictEqual(r.filas.length, 2);
+r = E.post({ accion: 'historial', token: VY, alerta: 'paso_demora' }); assert(r.filas.length >= 1 && r.filas.every(f => /paso_demora/.test(f.alertas)));
 r = E.post({ accion: 'historial', token: VY, periodico: 'si' }); assert(r.filas.length >= 3 && r.filas.every(f => f.periodico === 'si'));
 r = E.post({ accion: 'historial', token: VY, porton: 'Azotey', estado: 'salio' }); assert(r.filas.every(f => f.estado === 'salio' && (f.entrada_porton === 'Azotey' || f.salida_porton === 'Azotey')));
 r = E.post({ accion: 'historial', token: VY, limite: 3 }); assert(r.filas.length === 3 && r.mas && r.total === total); const r2 = E.post({ accion: 'historial', token: VY, limite: 3, saltar: 3 }); assert(r2.filas.length === 3 && r2.filas[0].id !== r.filas[0].id);
@@ -271,7 +272,7 @@ assert.strictEqual(E.post({ accion: 'sync', token: P2 }).params.baul_obligatorio
 r = E.post({ accion: 'sync', token: ADMIN }); assert(r.params.modo_restricto === false && r.params.limites.Visita === 480 && r.config.motivos.indexOf('Descarga de materia prima') >= 0);
 assert(!E.post({ accion: 'param_guardar', token: P2, clave: 'modo_restricto', valor: 'si' }).ok); r = E.post({ accion: 'param_guardar', token: ADMIN, clave: 'modo_restricto', valor: 'si' }); assert(r.ok && r.params.modo_restricto === true);
 assert(!E.post({ accion: 'param_guardar', token: ADMIN, clave: 'limites_motivo', valor: 'no es json' }).ok);
-r = E.post({ accion: 'param_guardar', token: ADMIN, clave: 'limites_motivo', valor: JSON.stringify({ Visita: 120, 'Descarga de materia prima': 90, Inventado: 5 }) }); assert(r.ok && r.params.limites.Visita === 120 && r.params.limites['Descarga de materia prima'] === 90 && r.params.limites.Trabajo === 0 && r.params.limites.Inventado === undefined);
+r = E.post({ accion: 'param_guardar', token: ADMIN, clave: 'limites_motivo', valor: JSON.stringify({ Visita: 120, 'Entrega o retiro de carga': 90, Inventado: 5 }) }); assert(r.ok && r.params.limites.Visita === 120 && r.params.limites['Entrega o retiro de carga'] === 90 && r.params.limite_camion_min === 4320 && r.params.limites.Trabajo === 0 && r.params.limites.Inventado === undefined);
 const waLim = E.tabla('whatsapp').length; const mL = mov({ chapa: 'LIM 120', destino: 'Ypoti', motivo: 'Visita', otras_personas: 1, acompanantes: [{ nombre: 'Ana Ruiz', ci: '5.111.222', foto: '' }] });
 r = E.post({ accion: 'entrada', token: P2, mov: mL, fotos: { vehiculo: JPG, ci: JPG, doc1: JPG } }); assert(r.ok, r.error); let vL = E.tabla('vivo').filter(x => x.id === mL.id)[0]; let ac = JSON.parse(vL.acompanantes); assert(ac.length === 1 && ac[0].ci === '5111222' && ac[0].foto && ac[0].nombre === 'Ana Ruiz');
 assert(Number(E.props.PROX_PASO) > 0 && Number(E.props.PROX_PASO) <= E.reloj.ahora() + 120 * 60000 + 5000, 'queda programada la revisión del vencimiento de esa visita');
@@ -287,8 +288,17 @@ const mM = mov({ chapa: 'LIM 121', destino: 'Itavera', motivo: 'Descarga de mate
 E.avanzar(95 * 60000); r = E.post({ accion: 'salida', token: P2, sal_id: id('s'), id: mM.id, personas_salida: 2, porton: 'Azotey', docs_salida: [{ ci: '4123456', foto: '' }, { ci: '9999999', sin: true }], fotos: { sdoc1: JPG } });
 vL = E.tabla('movimientos_' + anio).filter(x => x.id === mM.id)[0]; assert.strictEqual(vL.alertas, 'tiempo_excedido,protocolo_incompleto,sin_documento,documentos_no_coinciden'); assert.strictEqual(vL.protocolo, 'incompleto');
 // un camión vencido no tiene baúl: el protocolo se completa con el frente y las cédulas
-const mK = mov({ chapa: 'LIM 123', tipo: 'camion', destino: 'Itavera', motivo: 'Descarga de materia prima', otras_personas: 0, carga: 'no', carga_detalle: '' }); assert(E.post({ accion: 'entrada', token: P2, mov: mK, fotos: { vehiculo: JPG } }).ok);
-E.avanzar(200 * 60000); r = E.post({ accion: 'salida', token: P2, sal_id: id('s'), id: mK.id, personas_salida: 1, porton: 'Azotey', docs_salida: [{ nombre: 'Juan Carlos Pérez Gómez', ci: '4123456' }], fotos: { salida: JPG, sdoc1: JPG } });
+const mK = mov({ chapa: 'LIM 123', tipo: 'camion', destino: 'Itavera', motivo: 'Visita', otras_personas: 0, carga: 'no', carga_detalle: '' }); assert(E.post({ accion: 'entrada', token: P2, mov: mK, fotos: { vehiculo: JPG } }).ok);
+// el camión tiene su propio límite (72 h de fábrica), cualquiera sea el motivo; al cambiar los límites se reevalúan todos los que están adentro
+E.avanzar(200 * 60000); E.ejecutar('tic'); assert.strictEqual(E.tabla('vivo').filter(x => x.id === mK.id)[0].alertas, '', 'camión: 72 h, aunque la visita tenga 2 h');
+assert(!E.post({ accion: 'limites_guardar', token: P2, paso_min: 40, camion_min: 120, motivos: {} }).ok, 'solo el administrador');
+assert(!E.post({ accion: 'limites_guardar', token: ADMIN, paso_min: 0, camion_min: 120, motivos: {} }).ok, 'de paso: al menos 1 minuto');
+r = E.post({ accion: 'limites_guardar', token: ADMIN, paso_min: 40, camion_min: 180, motivos: { Visita: 120 } }); assert(r.ok && r.params.limite_camion_min === 180 && r.params.limites.Visita === 120 && r.params.limites['Entrega o retiro de carga'] === 90, JSON.stringify(r).slice(0, 300));
+assert(r.reevaluados.nuevas >= 1); let vK = E.tabla('vivo').filter(x => x.id === mK.id)[0]; assert(vK.alertas === 'tiempo_excedido' && vK.limite_min === '180', 'al bajar el límite queda alertado en el acto');
+assert(E.tabla('whatsapp').some(w => w.mov_id === mK.id && /límite del camión: 3 h/.test(w.vars)), 'el aviso dice que es el límite del camión');
+r = E.post({ accion: 'limites_guardar', token: ADMIN, paso_min: 40, camion_min: 4320, motivos: { Visita: 120 } }); assert(r.ok && r.reevaluados.quitadas >= 1); vK = E.tabla('vivo').filter(x => x.id === mK.id)[0]; assert(vK.alertas === '' && !vK.alerta_paso_en, 'al subir el límite se le quita la alerta');
+assert(E.post({ accion: 'limites_guardar', token: ADMIN, paso_min: 40, camion_min: 180, motivos: { Visita: 120 } }).ok);
+r = E.post({ accion: 'salida', token: P2, sal_id: id('s'), id: mK.id, personas_salida: 1, porton: 'Azotey', docs_salida: [{ nombre: 'Juan Carlos Pérez Gómez', ci: '4123456' }], fotos: { salida: JPG, sdoc1: JPG } });
 assert(r.ok, r.error); vL = E.tabla('movimientos_' + anio).filter(x => x.id === mK.id)[0]; assert.strictEqual(vL.protocolo, 'completo', 'sin baúl no se pide la foto del baúl'); assert(!/protocolo_incompleto/.test(vL.alertas));
 // dentro del límite no hay protocolo; Trabajo quedó sin límite
 const mN = mov({ chapa: 'LIM 122', motivo: 'Trabajo' }); E.post({ accion: 'entrada', token: P2, mov: mN, fotos: { vehiculo: JPG } }); E.avanzar(30 * 3600000); E.ejecutar('tic'); assert.strictEqual(E.tabla('vivo').filter(x => x.id === mN.id)[0].alertas, '');
