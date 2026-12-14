@@ -183,6 +183,14 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
   await B.page.click('nav [data-tab="porton"]'); await B.page.waitForSelector('#pc');
   paso('chapa mal anotada: a la salida el app ofrece la casi igual que está adentro; el portero la corrige desde la ficha y queda quién y cuándo');
 
+  /* --- moto paraguaya: entra como ACDB804 y a la salida se escribe 804ACDB --- */
+  { const ahoraMs = E.reloj.ahora(); assert(E.post({ accion: 'entrada', token: P2, mov: { id: 'macdb804prueba1', tipo: 'moto', chapa: 'ACDB804', destino: 'De paso', motivo: 'De paso', conductor_nombre: 'Favio Prueba', conductor_ci: '4891332', otras_personas: 0, porton: 'Azotey', hora_tel_ms: ahoraMs, enviado_ms: ahoraMs } }).ok); }
+  await sync(B.page); await B.page.fill('#pc', '804 ACDB'); await B.page.waitForSelector('#pb-sug [data-a="abrir-salida"][data-id="macdb804prueba1"]'); assert(/Está adentro/.test(await B.page.textContent('#pb-sug')));
+  await B.page.click('[data-a="p-continuar"]'); await B.page.waitForSelector('[data-a="s-registrar"]'); assert(/ACDB 804/.test(await B.page.textContent('#vista')), 'Continuar abre la salida de la moto');
+  await B.page.click('#cab-volver'); if (await B.page.locator('.modal [data-a="conf"][data-v="1"]').count()) await B.page.click('.modal [data-a="conf"][data-v="1"]'); await B.page.waitForSelector('#pc');
+  assert(E.post({ accion: 'anular', token: ADMIN, id: 'macdb804prueba1', motivo: 'prueba' }).ok); await sync(B.page);
+  paso('moto paraguaya: escrita con los números primero encuentra la que entró con las letras primero');
+
   /* --- sin chapa: primero entra o sale, después qué es; botón de volver en la cabecera --- */
   assert.strictEqual(await B.page.evaluate(() => getComputedStyle(document.querySelector('#cab')).position), 'fixed', 'la cabecera queda fija'); assert(/user-scalable=no/.test(await B.page.getAttribute('meta[name=viewport]', 'content')) && /maximum-scale=1/.test(await B.page.getAttribute('meta[name=viewport]', 'content')), 'escala fija');
   assert.strictEqual(await B.page.locator('#cab-volver:visible').count(), 0, 'en el inicio no hay a dónde volver');

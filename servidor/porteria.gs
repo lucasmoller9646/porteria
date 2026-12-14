@@ -42,7 +42,7 @@
  * Actualización: pegar el archivo nuevo, guardar, ejecutar "instalar" (agrega hojas y columnas nuevas sin tocar los
  *   datos) y Implementar › Administrar implementaciones › lápiz › Versión "Nueva versión" › Implementar.
  */
-const VERSION = '1.14.0';
+const VERSION = '1.15.0';
 const CONFIG = {
   FOLDER_ID: '',           // vacío = se crea sola la carpeta CARPETA_NOMBRE en "Mi unidad" (el id queda en Propiedades)
   CARPETA_NOMBRE: 'Portería Arroyito-Azotey (base de datos)',
@@ -156,6 +156,9 @@ function iso_(ms) { return Utilities.formatDate(new Date(Number(ms)), CONFIG.ZON
 function dia_(ms) { return Utilities.formatDate(new Date(Number(ms)), CONFIG.ZONA, 'yyyy-MM-dd'); }
 function diaHora_(ms) { return Utilities.formatDate(new Date(Number(ms)), CONFIG.ZONA, 'dd/MM HH:mm'); }
 function normChapa_(s) { return String(s === undefined || s === null ? '' : s).toUpperCase().normalize('NFD').replace(/[^A-Z0-9]/g, '').slice(0, 12); }
+/** Moto paraguaya (Mercosur): «ACDB804» y «804ACDB» son la misma placa (letras arriba, números abajo); se comparan así. */
+function canonChapa_(c) { c = normChapa_(c); const m = /^(\d{3})([A-Z]{4})$/.exec(c); return m ? m[2] + m[1] : c; }
+function mismaChapa_(a, b) { return !!a && !!b && canonChapa_(a) === canonChapa_(b); }
 function fmtChapa_(c) { c = String(c || ''); let m = /^([A-Z]{3,4})(\d{3})$/.exec(c) || /^(\d{3})([A-Z]{4})$/.exec(c); return m ? m[1] + ' ' + m[2] : c; }
 function duracionTxt_(min) { min = Math.max(0, Math.round(min)); const d = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60; return (d ? d + ' d ' : '') + (d || h ? h + ' h ' : '') + m + ' min'; }
 function telefono_(v) {
@@ -290,7 +293,7 @@ function estado_(u, b, forzar) {
   return base;
 }
 function vehPub_(x) { return { c: x.chapa, n: ent_(x.visitas, 0), t: x.ultimo_tipo, d: x.ultima_descripcion, de: x.ultimo_destino, m: x.ultimo_motivo, md: x.ultimo_detalle || '', cn: x.ultimo_conductor, ci: x.ultima_ci, o: ent_(x.ultimas_otras, 0), ca: x.ultima_carga || '', cd: x.ultima_carga_detalle || '', fc: x.ultima_foto_ci || '', fm: x.ultima_foto_mini || '', fv: x.ultima_foto_vehiculo || '', e: Number(x.ultima_ms) || 0, ue: x.ultima_entrada, am: Number(x.actualizado_ms) || 1 }; }
-function abiertoPorChapa_(chapa) { if (!chapa) return null; return leer_('vivo').filas.filter(f => f.estado === 'adentro' && f.chapa === chapa)[0] || null; }
+function abiertoPorChapa_(chapa) { if (!chapa) return null; return leer_('vivo').filas.filter(f => f.estado === 'adentro' && mismaChapa_(f.chapa, chapa))[0] || null; }
 function vivoPorId_(id) { return leer_('vivo').filas.filter(f => f.id === id)[0] || null; }
 function hojaMov_(ms) { return 'movimientos_' + Utilities.formatDate(new Date(Number(ms)), CONFIG.ZONA, 'yyyy'); }
 function guardarMov_(v) {
@@ -331,7 +334,7 @@ function horaTel_(b) {
 }
 function vigente_(c) { const h = String(c.hasta || '').slice(0, 10); return c.tipo !== 'periodico' || !h || h >= dia_(Date.now()); }
 /** Chapa en la lista (periódica u observada). Una periódica con el plazo vencido deja de valer: pasa a registrarse como cualquier vehículo. */
-function chapaLista_(chapa) { if (!chapa) return null; return leer_('chapas').filas.filter(c => c.chapa === chapa && si_(c.activo) && vigente_(c))[0] || null; }
+function chapaLista_(chapa) { if (!chapa) return null; return leer_('chapas').filas.filter(c => mismaChapa_(c.chapa, chapa) && si_(c.activo) && vigente_(c))[0] || null; }
 function agregarAlerta_(v, a) { const l = lista_(v.alertas); if (l.indexOf(a) < 0) l.push(a); v.alertas = l.join(','); }
 
 /* ---------- fotos ---------- */
@@ -428,7 +431,7 @@ function yaProcesado_(k) { const c = cache_(); return !!(c && c.get(k)); }
 function marcarProcesado_(k) { const c = cache_(); if (c) try { c.put(k, '1', 21600); } catch (e) {} }
 function indiceVehiculo_(v, sentido) {
   if (!v.chapa) return;
-  const t = leer_('vehiculos'); let f = t.filas.filter(x => x.chapa === v.chapa)[0];
+  const t = leer_('vehiculos'); let f = t.filas.filter(x => mismaChapa_(x.chapa, v.chapa))[0];
   const datos = { ultima_entrada: v.entrada_en, ultimo_destino: v.destino, ultimo_motivo: v.motivo, ultimo_tipo: v.tipo, ultimo_conductor: v.conductor_nombre, ultima_ci: v.conductor_ci, ultima_descripcion: v.descripcion, ultimo_sentido: sentido || 'entrada', ultima_foto_ci: v.foto_ci || '',
     ultimo_detalle: v.motivo_detalle || '', ultimas_otras: v.otras_personas || '0', ultima_carga: v.carga || '', ultima_carga_detalle: v.carga_detalle || '', ultima_foto_mini: v.foto_mini || '', ultima_foto_vehiculo: v.foto_vehiculo || '', ultima_ms: String(v.entrada_ms || ''), actualizado_ms: String(Date.now()) };
   if (f) { Object.assign(f, datos); f.visitas = String((ent_(f.visitas, 0)) + 1); escribir_('vehiculos', f); }
@@ -474,7 +477,7 @@ function entrada_(u, b) {
     };
     const acomp = docs_(m.acompanantes, b.fotos, m.id, 'doc'); v.acompanantes = acomp.length ? JSON.stringify(acomp) : ''; iaRevision_(v, m.ia_revision);
     // Reingreso de un vehículo conocido: si es el mismo conductor, vale la foto de la cédula de la visita anterior.
-    if (!v.foto_ci && v.reingreso && chapa && v.conductor_ci) { const ant = leer_('vehiculos').filas.filter(x => x.chapa === chapa)[0]; if (ant && ant.ultima_ci === v.conductor_ci && ant.ultima_foto_ci) v.foto_ci = ant.ultima_foto_ci; }
+    if (!v.foto_ci && v.reingreso && chapa && v.conductor_ci) { const ant = leer_('vehiculos').filas.filter(x => mismaChapa_(x.chapa, chapa))[0]; if (ant && ant.ultima_ci === v.conductor_ci && ant.ultima_foto_ci) v.foto_ci = ant.ultima_foto_ci; }
     if (lista && lista.tipo === 'observado') agregarAlerta_(v, 'chapa_observada');
     if (v.sin_documento || acomp.some(d => d.sin)) agregarAlerta_(v, 'sin_documento');
     // El mismo vehículo figuraba adentro: faltó registrar su salida. Se cierra la visita anterior y queda marcada.
@@ -557,10 +560,10 @@ function pasoPeriodico_(u, b) {
     const ms = horaTel_(b); let v = abiertoPorChapa_(chapa); let sentido, id;
     // El vehículo de la chapa: el de la lista; si no figura, el que eligió el portero (y queda guardado en la lista).
     const veh = CONFIG.TIPOS.indexOf(lista.vehiculo) >= 0 ? lista.vehiculo : CONFIG.TIPOS.indexOf(b.vehiculo) >= 0 ? b.vehiculo : '';
-    if (veh && !lista.vehiculo) { const tc = leer_('chapas'); const fc = tc.filas.filter(x => x.chapa === chapa)[0]; if (fc) { fc.vehiculo = veh; escribir_('chapas', fc); } }
+    if (veh && !lista.vehiculo) { const tc = leer_('chapas'); const fc = tc.filas.filter(x => mismaChapa_(x.chapa, chapa))[0]; if (fc) { fc.vehiculo = veh; escribir_('chapas', fc); } }
     if (v) { sentido = 'salida'; id = v.id; v.foto_baul = fotoDe_({ id: v.id, foto_baul: b.foto_baul }, b.fotos, 'baul'); v.estado = 'salio'; v.salida_en = iso_(ms); v.salida_ms = String(ms); v.salida_porton = porton; v.salida_por = u.nombre; v.salida_por_id = u.id; v.minutos = String(Math.max(0, Math.round((ms - Number(v.entrada_ms)) / 60000))); v.mini = ''; guardarMov_(v); }
-    else { sentido = 'entrada'; id = pid; const ant = leer_('vehiculos').filas.filter(x => x.chapa === chapa)[0]; v = { id: pid, estado: 'adentro', periodico: 'si', fecha: dia_(ms), entrada_en: iso_(ms), chapa: chapa, conductor_nombre: txt_(lista.titular, 120), destino: CONFIG.ESTANCIAS.indexOf(lista.estancia) >= 0 ? lista.estancia : '', motivo: 'Periódico', motivo_detalle: txt_(lista.categoria, 40), tipo: veh || (ant && CONFIG.TIPOS.indexOf(ant.ultimo_tipo) >= 0 && ant.ultimo_tipo) || 'camioneta', foto_carga: fotoDe_({ id: pid, foto_baul: b.foto_baul }, b.fotos, 'baul'), descripcion: ant ? txt_(ant.ultima_descripcion, 80) : '', entrada_porton: porton, salida_porton: '', alertas: '', entrada_ms: String(ms), entrada_por: u.nombre, entrada_por_id: u.id, entrada_recibida_en: iso_(Date.now()), app_version: txt_(b.appv, 12) }; nuevaFila_(v, ''); }
-    const t = leer_('vehiculos'); const ix = t.filas.filter(x => x.chapa === chapa)[0]; if (ix) { ix.ultimo_sentido = sentido; escribir_('vehiculos', ix); } else indiceVehiculo_(v, sentido);
+    else { sentido = 'entrada'; id = pid; const ant = leer_('vehiculos').filas.filter(x => mismaChapa_(x.chapa, chapa))[0]; v = { id: pid, estado: 'adentro', periodico: 'si', fecha: dia_(ms), entrada_en: iso_(ms), chapa: chapa, conductor_nombre: txt_(lista.titular, 120), destino: CONFIG.ESTANCIAS.indexOf(lista.estancia) >= 0 ? lista.estancia : '', motivo: 'Periódico', motivo_detalle: txt_(lista.categoria, 40), tipo: veh || (ant && CONFIG.TIPOS.indexOf(ant.ultimo_tipo) >= 0 && ant.ultimo_tipo) || 'camioneta', foto_carga: fotoDe_({ id: pid, foto_baul: b.foto_baul }, b.fotos, 'baul'), descripcion: ant ? txt_(ant.ultima_descripcion, 80) : '', entrada_porton: porton, salida_porton: '', alertas: '', entrada_ms: String(ms), entrada_por: u.nombre, entrada_por_id: u.id, entrada_recibida_en: iso_(Date.now()), app_version: txt_(b.appv, 12) }; nuevaFila_(v, ''); }
+    const t = leer_('vehiculos'); const ix = t.filas.filter(x => mismaChapa_(x.chapa, chapa))[0]; if (ix) { ix.ultimo_sentido = sentido; escribir_('vehiculos', ix); } else indiceVehiculo_(v, sentido);
     if (txt_(b.ia_revision, 400)) { const w = vivoPorId_(id); if (w) { iaRevision_(w, b.ia_revision); guardarMov_(w); } }
     const r = { mov_id: id, sentido: sentido, titular: lista.titular || '', categoria: lista.categoria || '' };
     marcarProcesado_('pat_' + pid); const c = cache_(); if (c) try { c.put('pat_r_' + pid, JSON.stringify(r), 21600); } catch (e) {}
@@ -669,7 +672,7 @@ function movUno_(u, b) {
 }
 function vehiculo_(u, b) {
   const chapa = normChapa_(b.chapa); exigir_(chapa.length >= 3, 'chapa demasiado corta');
-  const ix = leer_('vehiculos').filas.filter(x => x.chapa === chapa)[0] || null; const lista = chapaLista_(chapa); const abierto = abiertoPorChapa_(chapa);
+  const ix = leer_('vehiculos').filas.filter(x => mismaChapa_(x.chapa, chapa))[0] || null; const lista = chapaLista_(chapa); const abierto = abiertoPorChapa_(chapa);
   const r = historial_(u, { chapa: chapa, limite: 15 });
   return { ok: true, chapa: chapa, indice: ix ? { visitas: ent_(ix.visitas, 0), primera_vez: ix.primera_vez, ultima_entrada: ix.ultima_entrada, ultimo_destino: ix.ultimo_destino, ultimo_motivo: ix.ultimo_motivo, ultimo_tipo: ix.ultimo_tipo, ultimo_conductor: ix.ultimo_conductor, ultima_ci: ix.ultima_ci, ultima_descripcion: ix.ultima_descripcion } : null,
     lista: lista && u.rol !== 'visor' ? { tipo: lista.tipo, categoria: lista.categoria, titular: lista.titular, hasta: String(lista.hasta || '').slice(0, 10), nota: lista.nota } : null, abierto: abierto ? vivoPub_(abierto) : null, visitas: r.filas, total: r.total, hora: Date.now() };

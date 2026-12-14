@@ -46,10 +46,10 @@ function sugerencias(c) {
   const lista = chapaLista(c); let out = c.length >= 5 ? '<p class="hint pais">' + lineaPais(c) + '</p>' : '';
   if (lista && lista.tipo === 'periodico') out += '<div class="card ok"><b>Periódico' + (periodicoTxt(lista) ? ' · ' + h(periodicoTxt(lista)) : '') + '.</b> Pasa sin verificación' + (lista.hasta ? ' (vale hasta el ' + h(fmtFecha(lista.hasta)) + ')' : '') + '.</div>';
   out += avisoVencida(c);
-  const hay = adentro().filter(m => m.chapa && m.chapa.indexOf(c) >= 0).slice(0, 5);
+  const hay = adentro().filter(m => m.chapa && (m.chapa.indexOf(c) >= 0 || mismaChapa(m.chapa, c))).slice(0, 5);
   if (hay.length) out += '<h3>Está adentro: tocar para registrar la salida</h3>' + hay.map(m => tarjetaMov(m, { accion: 'abrir-salida' })).join('');
   // Chapa mal anotada a la entrada: si lo escrito no figura adentro pero hay una casi igual (un carácter distinto), se ofrece corregirla y registrar la salida.
-  if (c.length >= 5 && !hay.some(m => m.chapa === c) && !(lista && lista.tipo === 'periodico')) {
+  if (c.length >= 5 && !hay.some(m => mismaChapa(m.chapa, c)) && !(lista && lista.tipo === 'periodico')) {
     const par = adentro().filter(m => m.chapa && m.periodico !== 'si' && casiIgual(m.chapa, c)).slice(0, 3);
     if (par.length) out += '<h3>¿Se anotó mal a la entrada? Casi igual adentro</h3>' + par.map(m => tarjetaMov(m, { accion: 'salida-parecida' })).join('');
   }
@@ -103,7 +103,7 @@ let conocidos = ls.get('por.conocidos', {});
 function recordarConocido(mov) { if (!mov.chapa) return; conocidos[mov.chapa] = { chapa: mov.chapa, tipo: mov.tipo, descripcion: mov.descripcion, destino: mov.destino, motivo: mov.motivo, motivo_detalle: mov.motivo_detalle, conductor_nombre: mov.conductor_nombre, conductor_ci: mov.conductor_ci, sin_documento: mov.sin_documento ? 'si' : '', otras_personas: mov.otras_personas, carga: mov.carga ? 'si' : 'no', carga_detalle: mov.carga_detalle, foto_ci: mov.foto_ci || '', entrada_ms: mov.hora_tel_ms + (D.desfase || 0), t: Date.now() };
   const ks = Object.keys(conocidos); if (ks.length > 250) ks.sort((a, b) => conocidos[a].t - conocidos[b].t).slice(0, ks.length - 200).forEach(k => delete conocidos[k]); ls.set('por.conocidos', conocidos); }
 function conocido(c) {
-  const x = VEH_IX[c], l = conocidos[c]; let ant = null, hist = null;
+  const o = otraOrden(c), x = VEH_IX[c] || (o && VEH_IX[o]), l = conocidos[c] || (o && conocidos[o]); let ant = null, hist = null;
   if (x && x.n > 0) { hist = { visitas: x.n, ultima_entrada: x.ue, ultimo_destino: x.de, ultimo_motivo: x.m, ultimo_conductor: x.cn, ultima_ci: x.ci, ultimo_tipo: x.t, ultima_descripcion: x.d };
     if (x.m !== 'Periódico') ant = { chapa: c, tipo: x.t, descripcion: x.d, destino: x.de, motivo: x.m, motivo_detalle: x.md, conductor_nombre: x.cn, conductor_ci: x.ci, otras_personas: x.o, carga: x.ca, carga_detalle: x.cd, foto_ci: x.fc, foto_mini: x.fm, foto_vehiculo: x.fv, entrada_ms: x.e }; }
   if (l && (!ant || l.entrada_ms > (ant.entrada_ms || 0))) ant = l;
@@ -277,7 +277,7 @@ const BL = {
     const f = F.fotos[clase]; let estado = '';
     if (f && f.estado === 'leyendo') estado = '<span class="spin"></span> ' + (clase === 'carga' || clase === 'rostro' ? 'Revisando la foto…' : 'Leyendo la foto…');
     else if (f && f.error) estado = h(f.error);
-    else if (f && clase === 'vehiculo' && F.chapa_ia && F.chapa && !F.sinChapa && F.chapa_ia !== F.chapa) estado = '<b>Atención:</b> en la foto la IA leyó <b class="mono">' + h(fmtChapa(F.chapa_ia)) + '</b> y la chapa escrita es <b class="mono">' + h(fmtChapa(F.chapa)) + '</b>. Mire la chapa real.';
+    else if (f && clase === 'vehiculo' && F.chapa_ia && F.chapa && !F.sinChapa && !mismaChapa(F.chapa_ia, F.chapa)) estado = '<b>Atención:</b> en la foto la IA leyó <b class="mono">' + h(fmtChapa(F.chapa_ia)) + '</b> y la chapa escrita es <b class="mono">' + h(fmtChapa(F.chapa)) + '</b>. Mire la chapa real.';
     else if (f && clase === 'vehiculo') estado = F.chapa_ia ? 'La IA leyó <b class="mono">' + h(fmtChapa(F.chapa_ia)) + '</b>' + (F.descripcion ? ' · ' + h(F.descripcion) : '') + '. Verifique la chapa.' : f.ia ? 'No se pudo leer la chapa: escríbala.' : 'Foto guardada. Escriba la chapa.';
     else if (f && clase === 'ci') estado = F.ci_ia ? 'Datos leídos de la foto. <b>Verifique que estén bien.</b>' : f.ia ? 'No se pudieron leer los datos: escríbalos.' : 'Foto guardada. Escriba los datos.';
     else if (f) estado = 'Foto guardada.';
@@ -285,7 +285,7 @@ const BL = {
   },
   chapa: () => {
     if (F.sinChapa) return '<div id="blk-chapa"><span class="placa sin" style="font-size:17px;padding:6px 14px">' + h((TIPO[F.tipo] || TIPO.otro).txt) + ' sin chapa</span></div>';
-    const dif = F.chapa_ia && F.chapa && F.chapa_ia !== F.chapa;
+    const dif = F.chapa_ia && F.chapa && !mismaChapa(F.chapa_ia, F.chapa);
     return '<div id="blk-chapa" class="stack tight"><label class="f"><span>Chapa</span><input type="text" id="f-chapa" class="chapa" data-i="f-chapa" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="AAAA 123" value="' + h(fmtChapa(F.chapa)) + '"></label><p class="hint pais" id="f-pais">' + lineaPais(F.chapa, F.chapa === F.chapa_ia ? F.chapa_pais_ia : '') + '</p>' +
       (dif ? '<div class="card warn"><div class="aviso"><span>La IA leyó <b class="mono">' + h(fmtChapa(F.chapa_ia)) + '</b> y está escrito <b class="mono">' + h(fmtChapa(F.chapa)) + '</b>. Mire la chapa real. <button type="button" class="linkbtn" data-a="f-usar-ia">Usar ' + h(fmtChapa(F.chapa_ia)) + '</button></span></div></div>' : '') + '</div>';
   },

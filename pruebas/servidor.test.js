@@ -370,6 +370,14 @@ paso('chapa mal anotada: el portero y el administrador la corrigen; queda la ant
   E.fetch = fPrev; }
 paso('revisión de las fotos por la IA: baúl, frente, rostro y cédula; registrada igual, queda marcada como foto dudosa');
 
+/* moto paraguaya: «ACDB804» y «804ACDB» son la misma placa */
+{ const mm = mov({ chapa: 'ACDB 804', tipo: 'moto', destino: 'De paso', motivo: 'De paso', otras_personas: 0, carga: 'no', carga_detalle: '' }); assert(E.post({ accion: 'entrada', token: P1, mov: mm, fotos: { vehiculo: JPG } }).ok);
+  r = E.post({ accion: 'vehiculo', token: P2, chapa: '804ACDB' }); assert(r.ok && r.abierto && r.abierto.id === mm.id, 'la ficha la encuentra en la otra orden');
+  r = E.post({ accion: 'salida', token: P2, sal_id: id('s'), chapa: '804 ACDB', personas_salida: 1, porton: 'Azotey' }); assert(r.ok, r.error);
+  const vm = E.tabla('vivo').filter(x => x.id === mm.id)[0]; assert.strictEqual(vm.estado, 'salio', 'la salida escrita al revés cierra la entrada'); assert(!E.tabla('vivo').some(x => x.chapa === '804ACDB' && /^s/.test(x.id)), 'no queda como salida sin entrada');
+  assert.strictEqual(E.tabla('vehiculos').filter(x => x.chapa === '804ACDB').length, 0, 'el índice no se duplica'); }
+paso('moto paraguaya: la placa escrita con las letras o con los números primero es la misma');
+
 /* token nuevo y baja */
 const uY = E.post({ accion: 'usuarios_lista', token: ADMIN }).usuarios.filter(u => u.nombre === 'Director Ypoti')[0];
 r = E.post({ accion: 'usuario_guardar', token: ADMIN, usuario: Object.assign({}, uY), nuevo_token: true }); assert(r.ok && r.token && r.token !== VY); assert(E.post({ accion: 'sync', token: VY }).sesion_invalida, 'el token viejo deja de valer'); assert(E.post({ accion: 'sync', token: r.token }).ok);

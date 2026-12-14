@@ -13,6 +13,11 @@ const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const h = s => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const normChapa = s => String(s || '').toUpperCase().normalize('NFD').replace(/[^A-Z0-9]/g, '').slice(0, 12);
+/* Moto paraguaya (Mercosur): la placa tiene las letras arriba y los números abajo, y unos la anotan «ACDB804» y otros «804ACDB».
+   Para buscar y comparar, las dos formas son la misma chapa. */
+const canonChapa = c => { c = normChapa(c); const m = /^(\d{3})([A-Z]{4})$/.exec(c); return m ? m[2] + m[1] : c; };
+const otraOrden = c => { const m = /^(\d{3})([A-Z]{4})$/.exec(c) || /^([A-Z]{4})(\d{3})$/.exec(c); return m ? m[2] + m[1] : ''; };
+const mismaChapa = (a, b) => !!a && !!b && canonChapa(a) === canonChapa(b);
 function fmtChapa(c) { c = String(c || ''); let m = /^([A-Z]{2})(\d{3})([A-Z]{2})$/.exec(c) || /^([A-Z])(\d{3})([A-Z]{3})$/.exec(c); if (m) return m[1] + ' ' + m[2] + ' ' + m[3]; m = /^([A-Z]{3,4})(\d{3,4})$/.exec(c) || /^(\d{3,4})([A-Z]{3,4})$/.exec(c); return m ? m[1] + ' ' + m[2] : c; }
 
 /* ---------- país de la chapa ----------
@@ -135,12 +140,12 @@ const claseDestino = m => m.periodico === 'si' ? 'd-periodico' : m.destino === P
 const fmtFecha = d => String(d || '').slice(0, 10).split('-').reverse().join('/');
 /* Una chapa periódica con el plazo vencido deja de valer: ese vehículo vuelve a registrarse como cualquier otro. */
 const vigente = c => c.tipo !== 'periodico' || !c.hasta || c.hasta >= fmtDia(ahora());
-const chapaLista = c => D.chapas.filter(x => x.chapa === c && vigente(x))[0] || null;
+const chapaLista = c => D.chapas.filter(x => mismaChapa(x.chapa, c) && vigente(x))[0] || null;
 /* Marca de cada estancia: en las tarjetas y en los botones va la marca en lugar del nombre. */
 const MARCA = { Ypoti: 'm-ypoti', Itavera: 'm-itavera', Guayevi: 'm-guayevi' };
 const marcaEst = e => MARCA[e] ? '<span class="marca-e ' + MARCA[e] + '" role="img" aria-label="' + h(e) + '" title="' + h(e) + '">' + (e === 'Guayevi' ? 'G' : '') + '</span>' : '';
 const enFase = () => D.params.fase_implementacion !== false;
-const chapaVencida = c => D.chapas.filter(x => x.chapa === c && !vigente(x))[0] || null;
+const chapaVencida = c => D.chapas.filter(x => mismaChapa(x.chapa, c) && !vigente(x))[0] || null;
 
 /* La base viva que ve la pantalla = lo que mandó el servidor + lo que este teléfono todavía no pudo enviar. */
 let vivoCache = null, vivoSerie = -1;
@@ -151,14 +156,14 @@ function vivo() {
   cola.forEach(it => {
     if (it.error) return; const c = it.cuerpo;
     if (it.tipo === 'entrada') { if (!filas.some(f => f.id === c.mov.id)) filas.push(movDeCola(it)); }
-    else if (it.tipo === 'salida') { const i = filas.findIndex(f => f.estado === 'adentro' && (c.id ? f.id === c.id : f.chapa && f.chapa === normChapa(c.chapa))); if (i >= 0) filas[i] = Object.assign({}, filas[i], { estado: 'salio', salida_ms: c.hora_tel_ms + (D.desfase || 0), salida_porton: c.porton, personas_salida: String(c.personas_salida), _pend: true }); }
+    else if (it.tipo === 'salida') { const i = filas.findIndex(f => f.estado === 'adentro' && (c.id ? f.id === c.id : f.chapa && mismaChapa(f.chapa, c.chapa))); if (i >= 0) filas[i] = Object.assign({}, filas[i], { estado: 'salio', salida_ms: c.hora_tel_ms + (D.desfase || 0), salida_porton: c.porton, personas_salida: String(c.personas_salida), _pend: true }); }
     else if (it.tipo === 'periodico') { const ch = normChapa(c.chapa); const i = filas.findIndex(f => f.estado === 'adentro' && f.chapa === ch); if (i >= 0) filas[i] = Object.assign({}, filas[i], { estado: 'salio', salida_ms: c.hora_tel_ms + (D.desfase || 0), salida_porton: c.porton, _pend: true }); else { const l = chapaLista(ch) || {}; filas.push({ id: c.pid, estado: 'adentro', periodico: 'si', chapa: ch, tipo: 'camioneta', destino: l.estancia || '', motivo: 'Periódico', motivo_detalle: l.categoria || '', conductor_nombre: l.titular || '', entrada_ms: c.hora_tel_ms + (D.desfase || 0), entrada_porton: c.porton, alertas: '', salida_ms: 0, _pend: true }); } }
   });
   vivoCache = filas; vivoSerie = serieDatos; return filas;
 }
 const adentro = () => vivo().filter(m => m.estado === 'adentro');
 const enAlerta = m => m.estado === 'adentro' && excedido(m);
-const abiertoPorChapa = c => c ? adentro().filter(m => m.chapa === c)[0] || null : null;
+const abiertoPorChapa = c => c ? adentro().filter(m => mismaChapa(m.chapa, c))[0] || null : null;
 const movPorId = id => vivo().filter(m => m.id === id)[0] || null;
 
 /* ---------- avisos en pantalla ---------- */
