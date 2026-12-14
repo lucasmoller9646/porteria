@@ -42,7 +42,7 @@
  * Actualización: pegar el archivo nuevo, guardar, ejecutar "instalar" (agrega hojas y columnas nuevas sin tocar los
  *   datos) y Implementar › Administrar implementaciones › lápiz › Versión "Nueva versión" › Implementar.
  */
-const VERSION = '1.16.0';
+const VERSION = '1.17.0';
 const CONFIG = {
   FOLDER_ID: '',           // vacío = se crea sola la carpeta CARPETA_NOMBRE en "Mi unidad" (el id queda en Propiedades)
   CARPETA_NOMBRE: 'Portería Arroyito-Azotey (base de datos)',
@@ -88,7 +88,9 @@ const PARAMETROS_INICIALES = [
   ['aviso_paso', 'si', 'WhatsApp a todos cuando un vehículo de paso supera el límite'],
   ['aviso_novedades', 'si', 'WhatsApp por novedades: tiempo límite superado, personas que no coinciden, salida sin entrada, chapa en observación'],
   ['aviso_salidas', 'no', 'WhatsApp a los directores de la estancia también en cada salida'],
-  ['retencion_ci_dias', '0', 'Días que se guardan las fotos de las cédulas (0 = no se borran)']
+  ['retencion_ci_dias', '0', 'Días que se guardan las fotos de las cédulas (0 = no se borran)'],
+  ['revision_ia', 'si', 'Revisión de registros por la IA cada hora: busca entradas sin salida que en realidad salieron (chapa mal escrita, salida suelta, la misma persona volvió a entrar)'],
+  ['revision_ia_auto', 'si', 'La revisión de la IA corrige sola los casos en que está segura; los dudosos quedan marcados para revisar']
 ];
 const MODELOS = { ingreso: 'porteria_ingreso', alerta_paso: 'porteria_alerta_paso', novedad: 'porteria_novedad' };
 
@@ -124,6 +126,7 @@ function despachar_(b) {
     case 'foto': return foto_(u, b);
     case 'anular': return anular_(u, b);
     case 'cerrar': return cerrar_(u, b);
+    case 'revision_ia': return revisionIAAhora_(u, b);
     case 'usuarios_lista': return usuariosLista_(u);
     case 'usuario_guardar': return usuarioGuardar_(u, b);
     case 'chapa_guardar': return chapaGuardar_(u, b);
@@ -379,6 +382,22 @@ const IA_ESQUEMA = {
  *  El modelo por defecto piensa antes de responder y ese razonamiento cuenta dentro de max_tokens: con un tope chico la
  *  respuesta llegaba vacía. Por eso el tope es amplio, se pide esfuerzo bajo y la respuesta sale con formato JSON fijo.
  *  Si el modelo configurado no acepta alguna de esas opciones (HTTP 400), se reintenta sin ella. */
+/** Pregunta de texto a la IA con respuesta en JSON de esquema fijo (misma lógica de reintento que la lectura de fotos). */
+function iaTexto_(texto, esquema) {
+  const key = prop_('ANTHROPIC_API_KEY'); if (!key) return { o: null, error: 'falta ANTHROPIC_API_KEY' };
+  const base = { model: prop_('ANTHROPIC_MODEL') || CONFIG.IA_MODELO, max_tokens: 4096, messages: [{ role: 'user', content: [{ type: 'text', text: texto }] }] };
+  const formato = { type: 'json_schema', schema: esquema }; const variantes = [{ output_config: { effort: 'low', format: formato } }, { output_config: { format: formato } }, {}];
+  let ultimo = '';
+  for (let i = 0; i < variantes.length; i++) {
+    let res; try { res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, payload: JSON.stringify(Object.assign({}, base, variantes[i])), muteHttpExceptions: true }); } catch (e) { return { o: null, error: 'sin conexión con la IA' }; }
+    const code = res.getResponseCode(); const txt = res.getContentText(); let j = null; try { j = JSON.parse(txt); } catch (e) {}
+    if (code === 400 && i < variantes.length - 1) { ultimo = 'la IA respondió 400'; continue; }
+    if (code !== 200) return { o: null, error: 'la IA respondió ' + code };
+    const t = ((j && j.content) || []).map(c => c.type === 'text' ? c.text || '' : '').join(''); const m = /\{[\s\S]*\}/.exec(t); let o = null; try { o = m ? JSON.parse(m[0]) : null; } catch (e) {}
+    return o ? { o: o, error: '' } : { o: null, error: 'la IA no devolvió datos' };
+  }
+  return { o: null, error: ultimo || 'la IA no respondió' };
+}
 function iaLeer_(tipo, data) {
   const key = prop_('ANTHROPIC_API_KEY'); if (!key) return { o: null, error: 'falta ANTHROPIC_API_KEY' };
   const base = { model: prop_('ANTHROPIC_MODEL') || CONFIG.IA_MODELO, max_tokens: 4096, messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: data } }, { type: 'text', text: IA_PROMPT[tipo] + ' Si un dato de texto no se lee, déjelo vacío. La foto puede estar girada o tomada de noche.' }] }] };
@@ -640,6 +659,7 @@ const TIENE_BAUL_ = { auto: 1, camioneta: 1 }; // la foto del baúl se pide solo
 function iaRevision_(v, t) { t = txt_(t, 400); if (!t) return; v.ia_revision = v.ia_revision ? v.ia_revision + ' | ' + t : t; agregarAlerta_(v, 'foto_dudosa'); }
 /** Une una salida sin entrada a la entrada abierta del mismo vehículo: la entrada queda cerrada con los datos de esa salida y la salida suelta, anulada. */
 function unirSalida_(u, b, s, hoja, v, nota) {
+  { const sv = vivoPorId_(s.id); if (sv) s = sv; } // si la salida suelta sigue en la base viva, se trabaja sobre esa fila (que guarda también la del historial)
   const p = parametros_(), ms = Number(s.salida_ms) || Date.now(), min = Math.max(0, Math.round((ms - Number(v.entrada_ms)) / 60000));
   ['salida_en', 'salida_ms', 'salida_porton', 'salida_por', 'salida_por_id', 'personas_salida', 'revisado', 'foto_salida', 'docs_salida', 'foto_baul'].forEach(k => { if (s[k]) v[k] = s[k]; });
   v.estado = 'salio'; v.minutos = String(min); v.mini = '';
@@ -650,10 +670,81 @@ function unirSalida_(u, b, s, hoja, v, nota) {
   if (!si_(v.periodico) && s.personas_salida !== '' && s.personas_salida !== undefined && String(s.personas_salida) !== String(v.personas)) agregarAlerta_(v, 'personas_no_coinciden');
   guardarMov_(v);
   s.estado = 'anulado'; s.anulado_por = u.nombre; s.anulado_motivo = 'Unida a la entrada ' + v.id + ' al corregir la chapa'; s.chapa_corregida = s.chapa_corregida ? s.chapa_corregida + ' | ' + nota : nota;
-  if (vivoPorId_(s.id)) guardarMov_(s); else { s.actualizado_en = iso_(Date.now()); escribir_(hoja, s); }
+  if (s.hoja && s._fila && vivoPorId_(s.id) === s) guardarMov_(s); else { s.actualizado_en = iso_(Date.now()); escribir_(hoja, s); }
   subirRev_(); purgarVivo_(); log_(u, 'salida_unida', v.id, nota + ' · salida ' + s.id + ' · ' + duracionTxt_(min), b.appv);
   return Object.assign(estado_(u, b, true), { mov_id: v.id, unida: true });
 }
+/* ================= revisión de registros por la IA =================
+   Cada hora (y cuando el administrador lo pide) se buscan entradas que siguen «adentro» pero que en realidad salieron:
+   A) una salida registrada «sin entrada» con una chapa casi igual o la misma cédula (chapa mal escrita a la salida);
+   B) la misma chapa (casi igual) o la misma cédula volvió a entrar después, sin que se registrara la salida.
+   Las reglas eligen los pares posibles; la IA mira los dos registros y dice si son el mismo vehículo. Si está segura y la
+   corrección automática está encendida, une la salida o cierra la entrada; si duda, la entrada queda marcada para revisar. */
+const IA_REV_ESQ_ = { type: 'object', additionalProperties: false, required: ['mismo', 'confianza', 'explicacion'], properties: { mismo: { type: 'boolean' }, confianza: { type: 'string', enum: ['alta', 'media', 'baja'] }, explicacion: { type: 'string' } } };
+function chapaParecida_(a, b) {
+  if (!a || !b) return false; if (mismaChapa_(a, b)) return true; a = canonChapa_(a); b = canonChapa_(b);
+  if (Math.min(a.length, b.length) >= 4 && (a.indexOf(b) === 0 || b.indexOf(a) === 0)) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  if (a.length === b.length) { const d = []; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) d.push(i); return d.length === 1 || (d.length === 2 && d[1] === d[0] + 1 && a[d[0]] === b[d[1]] && a[d[1]] === b[d[0]]); }
+  const l = a.length > b.length ? a : b, c = a.length > b.length ? b : a; for (let i = 0; i < l.length; i++) if (l.slice(0, i) + l.slice(i + 1) === c) return true; return false;
+}
+const ciIgual_ = (a, b) => !!a && !!b && String(a).length >= 5 && String(a) === String(b);
+function regTxt_(v, rol) {
+  return rol + ': chapa ' + (v.chapa ? fmtChapa_(v.chapa) : '(sin chapa)') + ' · ' + (TIPO_TXT_[v.tipo] || v.tipo || 'vehículo') + (v.descripcion ? ' (' + v.descripcion + ')' : '') +
+    ' · conductor ' + (v.conductor_nombre || 'sin nombre') + (v.conductor_ci ? ', CI ' + v.conductor_ci : '') + ' · ' +
+    (v.entrada_en ? 'entró ' + v.entrada_en + ' por ' + (v.entrada_porton || '?') + ' a ' + (v.destino || '?') + ' (' + (v.motivo || '') + ')' : 'sin entrada') +
+    (v.salida_en ? ' · salió ' + v.salida_en + ' por ' + (v.salida_porton || '?') : '') + (v.personas ? ' · ' + v.personas + ' persona(s)' : '') + (v.personas_salida ? ' · salieron ' + v.personas_salida : '');
+}
+const TIPO_TXT_ = { auto: 'auto', camioneta: 'camioneta', camion: 'camión', moto: 'moto', bicicleta: 'bicicleta', a_pie: 'a pie', maquinaria: 'máquina', otro: 'otro' };
+function revisionIA_(manual) {
+  const p = parametros_(); if (!manual && !si_(p.revision_ia)) return { revisados: 0 };
+  const auto = si_(p.revision_ia_auto), ahora = Date.now(), desde = ahora - 10 * 86400000;
+  let hechos = {}; try { hechos = JSON.parse(prop_('IA_REV_HECHOS') || '{}'); } catch (e) {}
+  const abiertos = leer_('vivo').filas.filter(v => v.estado === 'adentro' && !si_(v.periodico) && Number(v.entrada_ms) && (v.chapa || v.conductor_ci));
+  if (!abiertos.length) return { revisados: 0 };
+  const hs = hojasMov_().slice(0, 2); let regs = []; hs.forEach(n => { regs = regs.concat(leer_(n).filas.map(f => Object.assign(f, { _hoja: n }))); });
+  regs = regs.filter(r => r.estado !== 'anulado' && (Number(r.salida_ms) || Number(r.entrada_ms)) >= desde);
+  const pares = [];
+  regs.forEach(r => {
+    if (/^s/.test(r.id) && r.estado === 'salio' && !Number(r.entrada_ms)) // A) salida suelta
+      abiertos.forEach(v => { if (Number(v.entrada_ms) < Number(r.salida_ms) && (chapaParecida_(v.chapa, r.chapa) || ciIgual_(v.conductor_ci, r.conductor_ci))) pares.push({ tipo: 'A', v: v, r: r }); });
+    else if (Number(r.entrada_ms)) // B) entrada posterior
+      abiertos.forEach(v => { if (r.id !== v.id && Number(r.entrada_ms) > Number(v.entrada_ms) + 30 * 60000 && (chapaParecida_(v.chapa, r.chapa) || ciIgual_(v.conductor_ci, r.conductor_ci))) pares.push({ tipo: 'B', v: v, r: r }); });
+  });
+  const res = { revisados: 0, unidas: 0, cerradas: 0, marcadas: 0 }; const usados = {};
+  pares.sort((x, y) => (x.tipo === 'A' ? 0 : 1) - (y.tipo === 'A' ? 0 : 1));
+  for (let i = 0; i < pares.length && res.revisados < 25; i++) {
+    const pr = pares[i], clave = pr.v.id + '|' + pr.r.id; if (hechos[clave] || usados[pr.v.id] || usados[pr.r.id]) continue;
+    const v = vivoPorId_(pr.v.id); if (!v || v.estado !== 'adentro') continue;
+    const pregunta = 'Usted revisa los registros de la portería de unas estancias en Paraguay. Los porteros a veces escriben mal la chapa (un carácter cambiado, letras parecidas como I/L/1, O/0, E/F, V/Y, D/E, la chapa incompleta, o la moto con letras y números invertidos), leen mal un dígito de la cédula o se olvidan de registrar una salida.\n' +
+      (pr.tipo === 'A' ? 'El registro A es una ENTRADA que sigue abierta (figura adentro). El registro B es una SALIDA que se registró «sin entrada» porque no se encontró la entrada. ¿B es la salida del mismo vehículo de A?' :
+        'El registro A es una ENTRADA que sigue abierta (figura adentro). El registro B es una ENTRADA POSTERIOR. Si es el mismo vehículo, o la misma persona que volvió a entrar desde afuera, A salió sin que se registrara. ¿A ya salió antes de B?') +
+      '\n' + regTxt_(v, 'A') + '\n' + regTxt_(pr.r, 'B') +
+      '\nResponda con "mismo" (true si se trata del mismo vehículo/salida, o en el caso de la entrada posterior, si A salió antes de B), "confianza" (alta solo si los datos coinciden claramente: misma cédula, o chapa con un solo error típico y el mismo tipo de vehículo y horarios coherentes) y "explicacion" corta en español.';
+    const x = iaTexto_(pregunta, IA_REV_ESQ_); res.revisados++;
+    if (!x.o) { if (/ANTHROPIC_API_KEY/.test(x.error)) break; continue; }
+    const o = x.o; hechos[clave] = (o.mismo ? 'si' : 'no') + ':' + o.confianza; const expl = txt_(o.explicacion, 200);
+    if (!o.mismo || o.confianza === 'baja') continue;
+    const uIA = { id: 'ia', nombre: 'Revisión IA' };
+    if (o.confianza === 'alta' && auto) {
+      usados[v.id] = 1; usados[pr.r.id] = 1;
+      if (pr.tipo === 'A') { unirSalida_(uIA, {}, pr.r, pr.r._hoja, v, 'Revisión de la IA: ' + expl); res.unidas++; }
+      else { const ms = Number(pr.r.entrada_ms); v.estado = 'salio'; v.salida_en = pr.r.entrada_en; v.salida_ms = String(ms); v.salida_por = uIA.nombre; v.salida_por_id = 'ia';
+        v.salida_obs = 'Cerrado por la revisión de la IA (salió a más tardar cuando volvió a entrar, ' + pr.r.entrada_en + '): ' + expl; v.minutos = String(Math.max(0, Math.round((ms - Number(v.entrada_ms)) / 60000))); v.mini = '';
+        agregarAlerta_(v, 'cerrado_ia'); guardarMov_(v); log_(uIA, 'ia_cierra', v.id, expl + ' · ' + pr.r.id, ''); res.cerradas++; }
+    } else if (lista_(v.alertas).indexOf('revisar_ia') < 0) {
+      v.ia_revision = (v.ia_revision ? v.ia_revision + ' | ' : '') + 'Sugerencia de la IA (' + o.confianza + '): ' + expl + ' [' + (pr.tipo === 'A' ? 'salida ' : 'entrada posterior ') + pr.r.id + ', chapa ' + (pr.r.chapa || 'sin chapa') + ']';
+      agregarAlerta_(v, 'revisar_ia'); guardarMov_(v); res.marcadas++;
+    }
+  }
+  const ks = Object.keys(hechos); if (ks.length > 600) ks.slice(0, ks.length - 500).forEach(k => delete hechos[k]);
+  PropertiesService.getScriptProperties().setProperty('IA_REV_HECHOS', JSON.stringify(hechos));
+  if (res.unidas || res.cerradas || res.marcadas) { subirRev_(); proxPaso_(); }
+  return res;
+}
+/** Disparador de cada hora (y función para correr a mano desde el editor). */
+function revisionIA() { return conCandado_(() => { const r = revisionIA_(false); flushLog_(); Logger.log(JSON.stringify(r)); return r; }); }
+function revisionIAAhora_(u, b) { exigirAdmin_(u); return conCandado_(() => { const r = revisionIA_(true); log_(u, 'revision_ia', '', JSON.stringify(r), b.appv); return Object.assign(estado_(u, b, true), { revision: r }); }); }
 function chapaCorregir_(u, b) {
   // El portero o el administrador corrigen la chapa mal anotada de un registro. Queda la chapa anterior, quién y cuándo.
   exigir_(u.rol === 'portero' || esAdmin_(u), 'Solo el portero o el administrador pueden corregir la chapa');
@@ -979,6 +1070,7 @@ function instalar() {
   const ts = ScriptApp.getProjectTriggers().map(t => t.getHandlerFunction());
   if (ts.indexOf('tic') < 0) ScriptApp.newTrigger('tic').timeBased().everyMinutes(1).create();
   if (ts.indexOf('mantenimientoDiario') < 0) ScriptApp.newTrigger('mantenimientoDiario').timeBased().everyDays(1).atHour(3).create();
+  if (ts.indexOf('revisionIA') < 0) ScriptApp.newTrigger('revisionIA').timeBased().everyHours(1).create();
   console.log('Servidor de la portería v' + VERSION + ' listo.');
   console.log('Planilla: ' + ss.getUrl());
   console.log('IA (lectura de chapa y cédula): ' + (prop_('ANTHROPIC_API_KEY') ? 'configurada' : 'FALTA ANTHROPIC_API_KEY (el app funciona igual, pero sin lectura automática)'));

@@ -204,6 +204,13 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
   assert(E.post({ accion: 'anular', token: ADMIN, id: 'maayf970prueba1', motivo: 'prueba' }).ok); await sync(B.page);
   paso('salida sin entrada: el app ofrece la chapa casi igual que figura adentro y abre su salida sin dejar una salida suelta');
 
+  /* --- revisión de registros por la IA: el administrador la ve y la corre a mano --- */
+  await A.page.click('nav [data-tab="mas"]'); await A.page.click('[data-a="ir-parametros"]'); await A.page.waitForSelector('[data-a="par-revisar-ia"]');
+  assert(/Revisión de registros por la IA/.test(await A.page.textContent('#vista'))); await A.page.click('[data-a="par-revisar-ia"]'); await A.page.waitForFunction(() => /revis|casos/.test((document.querySelector('.toast') || {}).textContent || ''));
+  assert(E.tabla('log').some(x => x.accion === 'revision_ia'), 'queda en el registro de acciones');
+  await A.page.click('nav [data-tab="mas"]');
+  paso('revisión de registros por la IA: el administrador la encuentra en los parámetros y la puede correr a mano');
+
   /* --- sin chapa: primero entra o sale, después qué es; botón de volver en la cabecera --- */
   assert.strictEqual(await B.page.evaluate(() => getComputedStyle(document.querySelector('#cab')).position), 'fixed', 'la cabecera queda fija'); assert(/user-scalable=no/.test(await B.page.getAttribute('meta[name=viewport]', 'content')) && /maximum-scale=1/.test(await B.page.getAttribute('meta[name=viewport]', 'content')), 'escala fija');
   assert.strictEqual(await B.page.locator('#cab-volver:visible').count(), 0, 'en el inicio no hay a dónde volver');

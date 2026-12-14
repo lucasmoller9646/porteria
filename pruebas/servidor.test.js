@@ -19,7 +19,7 @@ E.fetch = (url, o, reg) => {
 E.ejecutar('instalar');
 const lineaTok = E.logs.filter(l => /TOKEN DEL ADMINISTRADOR/.test(l))[0]; assert(lineaTok, 'instalar muestra el token');
 const ADMIN = /: ([A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}) ===/.exec(lineaTok)[1];
-assert.deepStrictEqual(E.disparadores.sort(), ['mantenimientoDiario', 'tic']);
+assert.deepStrictEqual(E.disparadores.sort(), ['mantenimientoDiario', 'revisionIA', 'tic']);
 assert.strictEqual(E.tabla('chapas')[0].chapa, 'ZZZZ999'); assert.strictEqual(E.tabla('chapas')[0].tipo, 'periodico'); assert.strictEqual(E.tabla('chapas')[0].categoria, 'Director'); assert.strictEqual(E.tabla('chapas')[0].hasta, '');
 E.logs.length = 0; E.ejecutar('instalar'); assert(!E.logs.some(l => /TOKEN DEL ADMIN/.test(l)), 'la segunda instalación no crea otro admin'); assert.strictEqual(E.tabla('usuarios').length, 1); assert.strictEqual(E.tabla('chapas').length, 1);
 assert(!JSON.stringify(E.tabla('usuarios')).includes(ADMIN.replace(/-/g, '')), 'el token no queda en claro en la planilla');
@@ -389,6 +389,27 @@ paso('moto paraguaya: la placa escrita con las letras o con los números primero
   assert(E.post({ accion: 'entrada', token: P1, mov: me2, fotos: { vehiculo: JPG } }).ok);
   r = E.post({ accion: 'chapa_corregir', token: P2, id: s2, chapa: 'CEI732' }); assert(r.ok && r.unida, 'con la misma chapa también se une'); }
 paso('salida sin entrada con la chapa mal escrita: al corregirla queda unida a la entrada abierta');
+
+/* revisión de registros por la IA: une salidas sueltas y cierra entradas que en realidad salieron */
+{ const fPrev = E.fetch; const preguntas = []; let resp = { mismo: true, confianza: 'alta', explicacion: 'misma cédula y chapa con una letra cambiada' };
+  E.fetch = (url, o, reg) => { if (/anthropic/.test(url) && /revisa los registros de la portería/.test(JSON.stringify(reg.cuerpo))) { preguntas.push(reg.cuerpo.messages[0].content[0].text); return { code: 200, body: { content: [{ type: 'text', text: JSON.stringify(typeof resp === 'function' ? resp(reg.cuerpo.messages[0].content[0].text) : resp) }] } }; } return fPrev(url, o, reg); };
+  const mA = mov({ chapa: 'OCE 045', tipo: 'camion', destino: 'Ypoti', motivo: 'Visita', conductor_ci: '5426478', otras_personas: 0, carga: 'no', carga_detalle: '' }); assert(E.post({ accion: 'entrada', token: P1, mov: mA, fotos: { vehiculo: JPG } }).ok);
+  E.avanzar(60 * 60000); const sA = id('s'); assert(E.post({ accion: 'salida', token: P2, sal_id: sA, chapa: 'OCF045', sin_entrada: true, personas_salida: 1, porton: 'Arroyito', tipo: 'camion' }).ok);
+  const mB = mov({ chapa: '', tipo: 'moto', destino: 'Ypoti', motivo: 'Visita', conductor_nombre: 'Arnaldo Fretes', conductor_ci: '6869011', otras_personas: 0, carga: 'no', carga_detalle: '' }); assert(E.post({ accion: 'entrada', token: P1, mov: mB, fotos: { vehiculo: JPG } }).ok);
+  E.avanzar(5 * 3600000); const mB2 = mov({ chapa: '', tipo: 'moto', destino: 'Ypoti', motivo: 'Visita', conductor_nombre: 'Arnaldo Andres Fretes', conductor_ci: '6869011', otras_personas: 0, carga: 'no', carga_detalle: '' }); assert(E.post({ accion: 'entrada', token: P1, mov: mB2, fotos: { vehiculo: JPG } }).ok);
+  const mC = mov({ chapa: 'ABCD 984', tipo: 'moto', destino: 'Ypoti', motivo: 'Visita', conductor_ci: '6981570', otras_personas: 0, carga: 'no', carga_detalle: '' }); assert(E.post({ accion: 'entrada', token: P1, mov: mC, fotos: { vehiculo: JPG } }).ok);
+  E.avanzar(3 * 3600000); const mC2 = mov({ chapa: 'ABCE 984', tipo: 'moto', destino: 'Ypoti', motivo: 'Visita', conductor_ci: '', otras_personas: 0, carga: 'no', carga_detalle: '' }); assert(E.post({ accion: 'entrada', token: P1, mov: mC2, fotos: { vehiculo: JPG } }).ok);
+  resp = t => /ABCD 984/.test(t) ? { mismo: true, confianza: 'media', explicacion: 'chapa con una letra distinta, sin cédula para confirmar' } : { mismo: true, confianza: 'alta', explicacion: 'misma cédula y chapa con una letra cambiada' };
+  assert(E.disparadores.indexOf('revisionIA') >= 0, 'instalar crea el disparador de cada hora');
+  const r1 = E.ejecutar('revisionIA'); assert(r1.unidas === 1 && r1.cerradas >= 1 && r1.marcadas === 1, JSON.stringify(r1));
+  const vA = E.tabla('vivo').filter(x => x.id === mA.id)[0]; assert.strictEqual(vA.estado, 'salio'); assert(/Revisión de la IA/.test(vA.chapa_corregida));
+  const xA = (E.tabla('vivo').filter(x => x.id === sA)[0] || E.tabla('movimientos_' + anio).filter(x => x.id === sA)[0]); assert.strictEqual(xA.estado, 'anulado');
+  const vB = E.tabla('vivo').filter(x => x.id === mB.id)[0]; assert(vB.estado === 'salio' && /cerrado_ia/.test(vB.alertas) && /revisión de la IA/.test(vB.salida_obs) && vB.salida_ms === E.tabla('vivo').filter(x => x.id === mB2.id)[0].entrada_ms, 'salió a más tardar cuando volvió a entrar');
+  const vC = E.tabla('vivo').filter(x => x.id === mC.id)[0]; assert(vC.estado === 'adentro' && /revisar_ia/.test(vC.alertas) && /Sugerencia de la IA \(media\)/.test(vC.ia_revision), 'la dudosa queda marcada, sin tocar');
+  const n = preguntas.length; const r2 = E.ejecutar('revisionIA'); assert.strictEqual(new Set(preguntas).size, preguntas.length, 'no vuelve a preguntar los mismos pares'); const r3 = E.ejecutar('revisionIA'); assert.strictEqual(r3.revisados, 0, 'la tercera vez ya no hay nada nuevo');
+  assert(!E.post({ accion: 'revision_ia', token: P1 }).ok, 'solo el administrador la corre a mano'); r = E.post({ accion: 'revision_ia', token: ADMIN }); assert(r.ok && r.revision);
+  E.fetch = fPrev; }
+paso('revisión de registros por la IA: une la salida suelta, cierra la entrada de quien volvió a entrar y marca las dudosas');
 
 /* token nuevo y baja */
 const uY = E.post({ accion: 'usuarios_lista', token: ADMIN }).usuarios.filter(u => u.nombre === 'Director Ypoti')[0];
