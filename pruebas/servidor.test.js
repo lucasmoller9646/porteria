@@ -384,6 +384,10 @@ paso('moto paraguaya: la placa escrita con las letras o con los números primero
   r = E.post({ accion: 'chapa_corregir', token: P2, id: sid, chapa: 'AAYF970' }); assert(r.ok && r.unida && r.mov_id === me.id, JSON.stringify(r).slice(0, 300));
   const ve = E.tabla('vivo').filter(x => x.id === me.id)[0]; assert.strictEqual(ve.estado, 'salio'); assert.strictEqual(ve.salida_porton, 'Arroyito'); assert(/unida al corregir la chapa/.test(ve.salida_obs) && /AAVF 970 → AAYF 970/.test(ve.chapa_corregida), ve.salida_obs + ' · ' + ve.chapa_corregida);
   const vs = (E.tabla('vivo').filter(x => x.id === sid)[0] || E.tabla('movimientos_' + anio).filter(x => x.id === sid)[0]); assert.strictEqual(vs.estado, 'anulado'); assert(/Unida a la entrada/.test(vs.anulado_motivo)); }
+{ const me2 = mov({ chapa: 'CEI 732', tipo: 'camion', destino: 'Ypoti', motivo: 'Visita', otras_personas: 0, carga: 'no', carga_detalle: '' }); const s2 = id('s');
+  assert(E.post({ accion: 'salida', token: P2, sal_id: s2, chapa: 'CEI732', sin_entrada: true, personas_salida: 1, porton: 'Arroyito', tipo: 'camion' }).ok);
+  assert(E.post({ accion: 'entrada', token: P1, mov: me2, fotos: { vehiculo: JPG } }).ok);
+  r = E.post({ accion: 'chapa_corregir', token: P2, id: s2, chapa: 'CEI732' }); assert(r.ok && r.unida, 'con la misma chapa también se une'); }
 paso('salida sin entrada con la chapa mal escrita: al corregirla queda unida a la entrada abierta');
 
 /* token nuevo y baja */

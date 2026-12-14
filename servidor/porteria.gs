@@ -663,12 +663,14 @@ function chapaCorregir_(u, b) {
     if (!v) { const r = buscarMov_(id); exigir_(r && r.fila, 'registro desconocido'); f = r.fila; hoja = r.hoja; }
     exigir_(f.estado !== 'anulado', 'El registro está anulado');
     const vieja = String(f.chapa || '');
-    if (vieja === nueva) return Object.assign(estado_(u, b, true), { mov_id: id });
+    const esSuelta = f.estado === 'salio' && !f.entrada_ms && /^s/.test(id);
+    if (vieja === nueva && !esSuelta) return Object.assign(estado_(u, b, true), { mov_id: id });
     if (f.estado === 'adentro') { const otro = abiertoPorChapa_(nueva); exigir_(!otro || otro.id === id, 'La chapa ' + fmtChapa_(nueva) + ' ya figura adentro en otro registro'); }
     const pais = /^[A-Z]{2}$/.test(String(b.pais || '')) ? String(b.pais) : '';
     const nota = (vieja ? fmtChapa_(vieja) : 'sin chapa') + ' → ' + fmtChapa_(nueva) + ' · ' + u.nombre + ' · ' + iso_(Date.now()) + (txt_(b.motivo, 120) ? ' · ' + txt_(b.motivo, 120) : '');
     // Una salida registrada «sin entrada» cuya chapa corregida es la de un vehículo que figura adentro es la salida de ese vehículo: se unen.
-    if (f.estado === 'salio' && !f.entrada_ms && /^s/.test(id)) { const ab = abiertoPorChapa_(nueva); if (ab) return unirSalida_(u, b, f, hoja, ab, nota); }
+    if (esSuelta) { const ab = abiertoPorChapa_(nueva); if (ab) return unirSalida_(u, b, f, hoja, ab, nota); }
+    if (vieja === nueva) return Object.assign(estado_(u, b, true), { mov_id: id });
     f.chapa = nueva; f.chapa_pais = pais; f.sin_chapa = ''; f.chapa_corregida = f.chapa_corregida ? f.chapa_corregida + ' | ' + nota : nota;
     if (v) guardarMov_(v); else { f.actualizado_en = iso_(Date.now()); escribir_(hoja, f); }
     // Índice de vehículos: la visita pasa a la chapa correcta; la chapa equivocada deja de figurar como conocida si era su única visita.

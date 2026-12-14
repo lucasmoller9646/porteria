@@ -75,7 +75,7 @@ ACC['corregir-chapa'] = el => {
   pais(); inp.focus(); try { inp.select(); } catch (e) {}
   ACC['chapa-ok'] = async () => {
     const c = normChapa(inp.value); if (c.length < 3) return toast('Escriba la chapa correcta');
-    if (c === m0.chapa) return cerrarModal();
+    if (c === m0.chapa && !(m0.estado === 'salio' && !m0.entrada_ms)) return cerrarModal(); // una salida suelta con la chapa ya correcta se manda igual: se une a su entrada
     const b = $('button[type=submit]', md); b.disabled = true;
     try {
       const ip = infoChapa(c); const r = await pedir({ accion: 'chapa_corregir', id: id, chapa: c, pais: ip ? ip.pais : '', motivo: $('#cc-mot', md).value.trim() });
