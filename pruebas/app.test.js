@@ -171,7 +171,7 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
   /* --- chapa mal anotada: a la salida se ofrece la casi igual; el portero también la corrige desde la ficha --- */
   { const ahoraMs = E.reloj.ahora(); const re = E.post({ accion: 'entrada', token: P2, mov: { id: 'mceu272prueba01', tipo: 'auto', chapa: 'CEU272', destino: 'Itavera', motivo: 'Visita', conductor_nombre: 'Nelson Prueba', conductor_ci: '6155899', otras_personas: 0, porton: 'Azotey', hora_tel_ms: ahoraMs, enviado_ms: ahoraMs } }); assert(re.ok, JSON.stringify(re).slice(0, 200)); }
   await sync(B.page); await B.page.fill('#pc', 'CEU 273'); await B.page.waitForSelector('#pb-sug [data-a="salida-parecida"]'); assert(/Casi igual adentro/.test(await B.page.textContent('#pb-sug'))); await cap(B.page, '17e_chapa_parecida');
-  await B.page.click('#pb-sug [data-a="salida-parecida"]'); await B.page.waitForSelector('.modal [data-a="conf"][data-v="1"]'); assert(/CEU 272/.test(await B.page.textContent('.modal'))); await B.page.click('.modal [data-a="conf"][data-v="1"]');
+  await B.page.click('#pb-sug [data-a="salida-parecida"]'); await B.page.waitForSelector('.modal [data-a="par-ok"][data-v="esc"]'); assert(/CEU 272/.test(await B.page.textContent('.modal'))); await B.page.click('.modal [data-a="par-ok"][data-v="esc"]');
   await B.page.waitForSelector('[data-a="s-registrar"]'); assert.strictEqual(E.tabla('vivo').filter(x => x.id === 'mceu272prueba01')[0].chapa, 'CEU273', 'la chapa quedó corregida'); assert(/CEU 273/.test(await B.page.textContent('#vista')));
   await B.page.click('#cab-volver'); if (await B.page.locator('.modal [data-a="conf"][data-v="1"]').count()) await B.page.click('.modal [data-a="conf"][data-v="1"]'); await B.page.waitForSelector('#pc');
   await B.page.click('nav [data-tab="adentro"]'); await B.page.click('.mov[data-id="mceu272prueba01"]'); await B.page.waitForSelector('[data-a="corregir-chapa"]');
@@ -190,6 +190,19 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
   await B.page.click('#cab-volver'); if (await B.page.locator('.modal [data-a="conf"][data-v="1"]').count()) await B.page.click('.modal [data-a="conf"][data-v="1"]'); await B.page.waitForSelector('#pc');
   assert(E.post({ accion: 'anular', token: ADMIN, id: 'macdb804prueba1', motivo: 'prueba' }).ok); await sync(B.page);
   paso('moto paraguaya: escrita con los números primero encuentra la que entró con las letras primero');
+
+  /* --- salida sin entrada con la chapa casi igual a una de adentro: el app la ofrece y la une --- */
+  { const ahoraMs = E.reloj.ahora(); assert(E.post({ accion: 'entrada', token: P2, mov: { id: 'maayf970prueba1', tipo: 'camion', chapa: 'AAYF970', destino: 'Ypoti', motivo: 'Visita', conductor_nombre: 'Guido Prueba', conductor_ci: '4748356', otras_personas: 0, porton: 'Azotey', hora_tel_ms: ahoraMs, enviado_ms: ahoraMs } }).ok); }
+  await sync(B.page); await B.page.goto(B.page.url().split('#')[0] + '#'); await B.page.waitForSelector('#pc');
+  { const fase = await B.page.locator('[data-a="p-sale-sin"]').count(); if (fase) { await B.page.fill('#pc', 'AAVF 970'); await B.page.click('[data-a="p-sale-sin"]'); }
+    else { await B.page.fill('#pc', 'AAVF 970'); await B.page.click('[data-a="p-continuar"]'); await B.page.waitForSelector('[data-a="f-es-salida"]'); await B.page.click('[data-a="f-es-salida"]'); } }
+  await B.page.waitForSelector('[data-a="salida-parecida"][data-id="maayf970prueba1"]'); assert(/¿Es alguno de estos\?/.test(await B.page.textContent('#vista'))); await cap(B.page, '17g_salida_sin_entrada_parecida');
+  await B.page.click('[data-a="salida-parecida"][data-id="maayf970prueba1"]'); await B.page.waitForSelector('.modal [data-a="par-ok"][data-v="ent"]'); await B.page.click('.modal [data-a="par-ok"][data-v="ent"]');
+  await B.page.waitForSelector('[data-a="s-registrar"]'); assert(/AAYF 970/.test(await B.page.textContent('#vista')), 'abre la salida del que entró, con su chapa');
+  assert.strictEqual(E.tabla('vivo').filter(x => x.id === 'maayf970prueba1')[0].chapa, 'AAYF970', 'la de la entrada era la correcta: no se toca');
+  await B.page.click('#cab-volver'); if (await B.page.locator('.modal [data-a="conf"][data-v="1"]').count()) await B.page.click('.modal [data-a="conf"][data-v="1"]'); await B.page.waitForSelector('#pc');
+  assert(E.post({ accion: 'anular', token: ADMIN, id: 'maayf970prueba1', motivo: 'prueba' }).ok); await sync(B.page);
+  paso('salida sin entrada: el app ofrece la chapa casi igual que figura adentro y abre su salida sin dejar una salida suelta');
 
   /* --- sin chapa: primero entra o sale, después qué es; botón de volver en la cabecera --- */
   assert.strictEqual(await B.page.evaluate(() => getComputedStyle(document.querySelector('#cab')).position), 'fixed', 'la cabecera queda fija'); assert(/user-scalable=no/.test(await B.page.getAttribute('meta[name=viewport]', 'content')) && /maximum-scale=1/.test(await B.page.getAttribute('meta[name=viewport]', 'content')), 'escala fija');

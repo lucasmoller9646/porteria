@@ -378,6 +378,14 @@ paso('revisión de las fotos por la IA: baúl, frente, rostro y cédula; registr
   assert.strictEqual(E.tabla('vehiculos').filter(x => x.chapa === '804ACDB').length, 0, 'el índice no se duplica'); }
 paso('moto paraguaya: la placa escrita con las letras o con los números primero es la misma');
 
+/* salida sin entrada con la chapa mal escrita: al corregirla se une a la entrada abierta */
+{ const me = mov({ chapa: 'AAYF 970', tipo: 'camion', destino: 'Ypoti', motivo: 'Visita', otras_personas: 0, carga: 'no', carga_detalle: '' }); assert(E.post({ accion: 'entrada', token: P1, mov: me, fotos: { vehiculo: JPG } }).ok);
+  const sid = id('s'); r = E.post({ accion: 'salida', token: P2, sal_id: sid, chapa: 'AAVF970', sin_entrada: true, personas_salida: 1, porton: 'Arroyito', tipo: 'camion' }); assert(r.ok && r.sin_entrada, JSON.stringify(r).slice(0, 200));
+  r = E.post({ accion: 'chapa_corregir', token: P2, id: sid, chapa: 'AAYF970' }); assert(r.ok && r.unida && r.mov_id === me.id, JSON.stringify(r).slice(0, 300));
+  const ve = E.tabla('vivo').filter(x => x.id === me.id)[0]; assert.strictEqual(ve.estado, 'salio'); assert.strictEqual(ve.salida_porton, 'Arroyito'); assert(/unida al corregir la chapa/.test(ve.salida_obs) && /AAVF 970 → AAYF 970/.test(ve.chapa_corregida), ve.salida_obs + ' · ' + ve.chapa_corregida);
+  const vs = (E.tabla('vivo').filter(x => x.id === sid)[0] || E.tabla('movimientos_' + anio).filter(x => x.id === sid)[0]); assert.strictEqual(vs.estado, 'anulado'); assert(/Unida a la entrada/.test(vs.anulado_motivo)); }
+paso('salida sin entrada con la chapa mal escrita: al corregirla queda unida a la entrada abierta');
+
 /* token nuevo y baja */
 const uY = E.post({ accion: 'usuarios_lista', token: ADMIN }).usuarios.filter(u => u.nombre === 'Director Ypoti')[0];
 r = E.post({ accion: 'usuario_guardar', token: ADMIN, usuario: Object.assign({}, uY), nuevo_token: true }); assert(r.ok && r.token && r.token !== VY); assert(E.post({ accion: 'sync', token: VY }).sesion_invalida, 'el token viejo deja de valer'); assert(E.post({ accion: 'sync', token: r.token }).ok);

@@ -80,7 +80,9 @@ ACC['corregir-chapa'] = el => {
     try {
       const ip = infoChapa(c); const r = await pedir({ accion: 'chapa_corregir', id: id, chapa: c, pais: ip ? ip.pais : '', motivo: $('#cc-mot', md).value.trim() });
       if (m0.chapa && conocidos[m0.chapa]) { conocidos[c] = Object.assign({}, conocidos[m0.chapa], { chapa: c }); delete conocidos[m0.chapa]; ls.set('por.conocidos', conocidos); }
-      aplicarEstado(r); if (DET[id]) { try { DET[id] = (await pedir({ accion: 'mov', id: id })).mov; } catch (e) { delete DET[id]; } } cerrarModal(); toast('Chapa corregida: ' + fmtChapa(c)); pintar(true);
+      aplicarEstado(r); delete DET[id];
+      if (r.unida) { cerrarModal(); toast('Esa chapa figuraba adentro: la salida quedó unida a su entrada, que ya no figura adentro.', 7000); return reemplazar('detalle', { id: r.mov_id }); }
+      if (DET[id] === undefined && !movPorId(id)) { try { DET[id] = (await pedir({ accion: 'mov', id: id })).mov; } catch (e) {} } cerrarModal(); toast('Chapa corregida: ' + fmtChapa(c)); pintar(true);
     } catch (e) { toast(e.message); b.disabled = false; }
   };
 };

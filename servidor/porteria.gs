@@ -42,7 +42,7 @@
  * Actualización: pegar el archivo nuevo, guardar, ejecutar "instalar" (agrega hojas y columnas nuevas sin tocar los
  *   datos) y Implementar › Administrar implementaciones › lápiz › Versión "Nueva versión" › Implementar.
  */
-const VERSION = '1.15.0';
+const VERSION = '1.16.0';
 const CONFIG = {
   FOLDER_ID: '',           // vacío = se crea sola la carpeta CARPETA_NOMBRE en "Mi unidad" (el id queda en Propiedades)
   CARPETA_NOMBRE: 'Portería Arroyito-Azotey (base de datos)',
@@ -638,6 +638,22 @@ function historial_(u, b) {
 const TIENE_BAUL_ = { auto: 1, camioneta: 1 }; // la foto del baúl se pide solo en auto o camioneta
 /** El portero registró igual una foto que la IA marcó como mal sacada: queda anotado y con alerta para revisar. */
 function iaRevision_(v, t) { t = txt_(t, 400); if (!t) return; v.ia_revision = v.ia_revision ? v.ia_revision + ' | ' + t : t; agregarAlerta_(v, 'foto_dudosa'); }
+/** Une una salida sin entrada a la entrada abierta del mismo vehículo: la entrada queda cerrada con los datos de esa salida y la salida suelta, anulada. */
+function unirSalida_(u, b, s, hoja, v, nota) {
+  const p = parametros_(), ms = Number(s.salida_ms) || Date.now(), min = Math.max(0, Math.round((ms - Number(v.entrada_ms)) / 60000));
+  ['salida_en', 'salida_ms', 'salida_porton', 'salida_por', 'salida_por_id', 'personas_salida', 'revisado', 'foto_salida', 'docs_salida', 'foto_baul'].forEach(k => { if (s[k]) v[k] = s[k]; });
+  v.estado = 'salio'; v.minutos = String(min); v.mini = '';
+  v.salida_obs = [s.salida_obs, 'Salida registrada sin entrada con la chapa ' + (s.chapa ? fmtChapa_(s.chapa) : 'vacía') + '; unida al corregir la chapa'].filter(Boolean).join(' · ');
+  v.chapa_corregida = v.chapa_corregida ? v.chapa_corregida + ' | ' + nota : nota;
+  if (s.ia_revision) iaRevision_(v, s.ia_revision);
+  const lim = limiteMov_(v, p); if (lim > 0 && min > lim) { agregarAlerta_(v, v.destino === CONFIG.PASO ? 'paso_demora' : 'tiempo_excedido'); v.limite_min = String(lim); }
+  if (!si_(v.periodico) && s.personas_salida !== '' && s.personas_salida !== undefined && String(s.personas_salida) !== String(v.personas)) agregarAlerta_(v, 'personas_no_coinciden');
+  guardarMov_(v);
+  s.estado = 'anulado'; s.anulado_por = u.nombre; s.anulado_motivo = 'Unida a la entrada ' + v.id + ' al corregir la chapa'; s.chapa_corregida = s.chapa_corregida ? s.chapa_corregida + ' | ' + nota : nota;
+  if (vivoPorId_(s.id)) guardarMov_(s); else { s.actualizado_en = iso_(Date.now()); escribir_(hoja, s); }
+  subirRev_(); purgarVivo_(); log_(u, 'salida_unida', v.id, nota + ' · salida ' + s.id + ' · ' + duracionTxt_(min), b.appv);
+  return Object.assign(estado_(u, b, true), { mov_id: v.id, unida: true });
+}
 function chapaCorregir_(u, b) {
   // El portero o el administrador corrigen la chapa mal anotada de un registro. Queda la chapa anterior, quién y cuándo.
   exigir_(u.rol === 'portero' || esAdmin_(u), 'Solo el portero o el administrador pueden corregir la chapa');
@@ -651,6 +667,8 @@ function chapaCorregir_(u, b) {
     if (f.estado === 'adentro') { const otro = abiertoPorChapa_(nueva); exigir_(!otro || otro.id === id, 'La chapa ' + fmtChapa_(nueva) + ' ya figura adentro en otro registro'); }
     const pais = /^[A-Z]{2}$/.test(String(b.pais || '')) ? String(b.pais) : '';
     const nota = (vieja ? fmtChapa_(vieja) : 'sin chapa') + ' → ' + fmtChapa_(nueva) + ' · ' + u.nombre + ' · ' + iso_(Date.now()) + (txt_(b.motivo, 120) ? ' · ' + txt_(b.motivo, 120) : '');
+    // Una salida registrada «sin entrada» cuya chapa corregida es la de un vehículo que figura adentro es la salida de ese vehículo: se unen.
+    if (f.estado === 'salio' && !f.entrada_ms && /^s/.test(id)) { const ab = abiertoPorChapa_(nueva); if (ab) return unirSalida_(u, b, f, hoja, ab, nota); }
     f.chapa = nueva; f.chapa_pais = pais; f.sin_chapa = ''; f.chapa_corregida = f.chapa_corregida ? f.chapa_corregida + ' | ' + nota : nota;
     if (v) guardarMov_(v); else { f.actualizado_en = iso_(Date.now()); escribir_(hoja, f); }
     // Índice de vehículos: la visita pasa a la chapa correcta; la chapa equivocada deja de figurar como conocida si era su única visita.

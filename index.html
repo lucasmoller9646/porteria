@@ -276,7 +276,7 @@ dl.datos .marca-e{--m:26px;margin-right:6px}
 <script>
 (function(){
 'use strict';
-const APP_VERSION = '1.15.0';
+const APP_VERSION = '1.16.0';
 const ZONA = 'America/Asuncion';
 const TIPOS = [['camioneta', 'Camioneta', '🛻'], ['auto', 'Auto', '🚗'], ['camion', 'Camión', '🚚'], ['moto', 'Moto', '🏍️'], ['bicicleta', 'Bicicleta', '🚲'], ['a_pie', 'A pie', '🚶'], ['maquinaria', 'Maquinaria agrícola', '🚜'], ['otro', 'Otro', '❔']];
 const TIPO = {}; TIPOS.forEach(t => TIPO[t[0]] = { txt: t[1], ico: t[2] });
@@ -729,6 +729,12 @@ function sugerencias(c) {
   }
   return out;
 }
+/** En la salida sin entrada: ¿la chapa se anotó distinto a la entrada? Las casi iguales que figuran adentro, para unirlas en vez de dejar dos registros sueltos. */
+function parecidasHtml(c) {
+  if (!c || c.length < 4) return '';
+  const par = adentro().filter(m => m.chapa && m.periodico !== 'si' && (casiIgual(m.chapa, c) || (c.length <= 5 && m.chapa.indexOf(c) === 0))).slice(0, 4);
+  return par.length ? '<div class="stack tight"><h3>¿Es alguno de estos? Figuran adentro con una chapa casi igual</h3>' + par.map(m => tarjetaMov(m, { accion: 'salida-parecida' })).join('') + '<p class="hint">Si es uno de ellos, tóquelo: se corrige la chapa y se registra su salida, sin dejar una salida suelta.</p></div>' : '';
+}
 /** Dos chapas que difieren en un solo carácter (cambiado, de más, de menos o dos vecinos invertidos). */
 function casiIgual(a, b) {
   if (a === b || Math.abs(a.length - b.length) > 1) return false;
@@ -736,12 +742,18 @@ function casiIgual(a, b) {
   const [l, c] = a.length > b.length ? [a, b] : [b, a]; for (let i = 0; i < l.length; i++) if (l.slice(0, i) + l.slice(i + 1) === c) return true; return false;
 }
 ACC['salida-parecida'] = el => {
-  const m = movPorId(el.dataset.id), c = normChapa(($('#pc') || {}).value); if (!m || c.length < 3) return;
-  confirmar('Entró anotado como ' + fmtChapa(m.chapa) + ' a las ' + fmtHora(m.entrada_ms) + '. ¿Es el mismo vehículo? Se corrige la chapa a ' + fmtChapa(c) + ' y se registra la salida.', 'Corregir y registrar la salida').then(async ok => {
-    if (!ok) return; const ip = infoChapa(c);
-    try { const r = await pedir({ accion: 'chapa_corregir', id: m.id, chapa: c, pais: ip ? ip.pais : '', motivo: 'corregida a la salida' }); aplicarEstado(r); toast('Chapa corregida: ' + fmtChapa(c)); ir('salida', { id: m.id }); }
-    catch (e) { toast('No se pudo corregir: ' + e.message + '. Sin conexión, registre la salida del registro anotado y corrija la chapa después.'); }
-  });
+  const m = movPorId(el.dataset.id), c = normChapa(($('#pc') || {}).value || (SS && SS.chapa)); if (!m || c.length < 3) return;
+  // ¿Se anotó mal a la entrada o ahora? El portero mira la placa y elige; en los dos casos se registra la salida de ese vehículo.
+  modal('<div class="stack"><h2>¿Es el mismo vehículo?</h2><p>Entró anotado como <span class="placa">' + h(fmtChapa(m.chapa)) + '</span> a las ' + h(fmtHora(m.entrada_ms)) + (m.conductor_nombre ? ', ' + h(m.conductor_nombre) : '') + '. Se registra su salida.</p>' +
+    '<span class="lbl">Mire la placa: ¿cuál es la correcta?</span><button type="button" class="btn primary" data-a="par-ok" data-v="ent" data-id="' + h(m.id) + '">La de la entrada: ' + h(fmtChapa(m.chapa)) + '</button>' +
+    '<button type="button" class="btn" data-a="par-ok" data-v="esc" data-id="' + h(m.id) + '" data-c="' + h(c) + '">La que escribí ahora: ' + h(fmtChapa(c)) + '</button><button type="button" class="btn" data-a="cerrar-modal">No es este vehículo</button></div>');
+};
+ACC['par-ok'] = async el => {
+  const id = el.dataset.id, c = el.dataset.c; cerrarModal(); const salir = () => { SS = null; if ((vistaActual() || {}).nombre === 'salidasin') reemplazar('salida', { id: id }); else ir('salida', { id: id }); };
+  if (el.dataset.v !== 'esc') return salir();
+  const ip = infoChapa(c);
+  try { const r = await pedir({ accion: 'chapa_corregir', id: id, chapa: c, pais: ip ? ip.pais : '', motivo: 'corregida a la salida' }); aplicarEstado(r); toast('Chapa corregida: ' + fmtChapa(c)); salir(); }
+  catch (e) { toast('No se pudo corregir la chapa (' + e.message + '). Se registra igual la salida; la chapa se corrige después desde la ficha.', 6000); salir(); }
 };
 const ultimosPorton = () => { const p = porton(); const f = vivo().filter(m => m.entrada_porton === p || m.salida_porton === p).sort((a, b) => Math.max(b.entrada_ms || 0, b.salida_ms || 0) - Math.max(a.entrada_ms || 0, a.salida_ms || 0)).slice(0, 6); return f.length ? f.map(m => tarjetaMov(m)).join('') : '<p class="hint">Todavía no hay movimientos en las últimas 24 horas.</p>'; };
 VISTAS.porton = {
@@ -1223,6 +1235,7 @@ VISTAS.salidasin = {
       (SS.conChapa ? '<div class="center"><span class="placa xl">' + h(fmtChapa(SS.chapa)) + '</span>' + banderaChapa(SS.chapa) + '</div>' : '<div class="center"><span class="placa sin" style="font-size:17px;padding:6px 14px">' + h((TIPO[SS.tipo] || TIPO.otro).txt) + ' sin chapa</span></div>') +
       (fase ? '<div class="card warn"><div class="aviso"><b>No figura adentro.</b> Estamos en fase de implementación: la salida se registra igual y no genera alerta. Anote quién es, para que el app lo reconozca la próxima vez.</div></div>'
             : '<div class="card bad"><div class="aviso"><b>No figura adentro: alguien entró sin registro.</b> Antes de abrir el portón, pida los documentos de todos, revise el baúl o la carga y pregunte por dónde y cuándo entró. Queda una alerta y se avisa a los directores.</div></div>') +
+      parecidasHtml(SS.conChapa ? SS.chapa : '') +
       (SS.conChapa ? '<div class="stack tight"><span class="lbl">¿Qué vehículo es?</span><div class="chips">' + TIPOS_PER.map(t => '<button type="button" class="chip' + (SS.tipo === t[0] ? ' on' : '') + '" aria-pressed="' + (SS.tipo === t[0]) + '" data-a="ss-tipo" data-v="' + t[0] + '">' + t[1] + '</button>').join('') + '</div></div>' : '') +
       bloqueSSFoto() + bloqueSS() + (pideBaul(SS.tipo) ? slotHtml('baul', 'ss') : '') +
       '<div class="row"><label class="f"><span>Nº de cédula</span><input type="text" inputmode="numeric" data-i="ss" data-k="ci" maxlength="20" autocomplete="off" value="' + h(SS.ci) + '"></label><label class="f" style="flex:2 1 200px"><span>Nombre del conductor</span><input type="text" data-i="ss" data-k="nombre" maxlength="120" autocomplete="off" autocapitalize="words" value="' + h(SS.nombre) + '"></label></div>' +
@@ -1349,7 +1362,9 @@ ACC['corregir-chapa'] = el => {
     try {
       const ip = infoChapa(c); const r = await pedir({ accion: 'chapa_corregir', id: id, chapa: c, pais: ip ? ip.pais : '', motivo: $('#cc-mot', md).value.trim() });
       if (m0.chapa && conocidos[m0.chapa]) { conocidos[c] = Object.assign({}, conocidos[m0.chapa], { chapa: c }); delete conocidos[m0.chapa]; ls.set('por.conocidos', conocidos); }
-      aplicarEstado(r); if (DET[id]) { try { DET[id] = (await pedir({ accion: 'mov', id: id })).mov; } catch (e) { delete DET[id]; } } cerrarModal(); toast('Chapa corregida: ' + fmtChapa(c)); pintar(true);
+      aplicarEstado(r); delete DET[id];
+      if (r.unida) { cerrarModal(); toast('Esa chapa figuraba adentro: la salida quedó unida a su entrada, que ya no figura adentro.', 7000); return reemplazar('detalle', { id: r.mov_id }); }
+      if (DET[id] === undefined && !movPorId(id)) { try { DET[id] = (await pedir({ accion: 'mov', id: id })).mov; } catch (e) {} } cerrarModal(); toast('Chapa corregida: ' + fmtChapa(c)); pintar(true);
     } catch (e) { toast(e.message); b.disabled = false; }
   };
 };
