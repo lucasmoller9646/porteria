@@ -411,6 +411,12 @@ paso('salida sin entrada con la chapa mal escrita: al corregirla queda unida a l
   E.fetch = fPrev; }
 paso('revisión de registros por la IA: une la salida suelta, cierra la entrada de quien volvió a entrar y marca las dudosas');
 
+/* salida sin entrada sin chapa: basta el nombre o la cédula de quien sale */
+{ const sN = id('s'); r = E.post({ accion: 'salida', token: P2, sal_id: sN, chapa: '', sin_entrada: true, personas_salida: 1, porton: 'Arroyito', tipo: 'moto', conductor_nombre: 'Juan Moto', conductor_ci: '' }); assert(r.ok, r.error);
+  const xN = E.tabla('vivo').filter(x => x.id === sN)[0]; assert(/Sin chapa · Juan Moto/.test(xN.salida_obs), xN.salida_obs);
+  assert(!E.post({ accion: 'salida', token: P2, sal_id: id('s'), chapa: '', sin_entrada: true, personas_salida: 1, porton: 'Arroyito', tipo: 'moto' }).ok, 'sin nada que la identifique, no'); }
+paso('salida sin entrada sin chapa: basta el nombre o la cédula de quien sale');
+
 /* token nuevo y baja */
 const uY = E.post({ accion: 'usuarios_lista', token: ADMIN }).usuarios.filter(u => u.nombre === 'Director Ypoti')[0];
 r = E.post({ accion: 'usuario_guardar', token: ADMIN, usuario: Object.assign({}, uY), nuevo_token: true }); assert(r.ok && r.token && r.token !== VY); assert(E.post({ accion: 'sync', token: VY }).sesion_invalida, 'el token viejo deja de valer'); assert(E.post({ accion: 'sync', token: r.token }).ok);

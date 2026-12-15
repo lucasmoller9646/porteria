@@ -42,7 +42,7 @@
  * Actualización: pegar el archivo nuevo, guardar, ejecutar "instalar" (agrega hojas y columnas nuevas sin tocar los
  *   datos) y Implementar › Administrar implementaciones › lápiz › Versión "Nueva versión" › Implementar.
  */
-const VERSION = '1.17.0';
+const VERSION = '1.17.1';
 const CONFIG = {
   FOLDER_ID: '',           // vacío = se crea sola la carpeta CARPETA_NOMBRE en "Mi unidad" (el id queda en Propiedades)
   CARPETA_NOMBRE: 'Portería Arroyito-Azotey (base de datos)',
@@ -532,7 +532,8 @@ function salida_(u, b) {
     if (!v) {
       if (b.id && vivoPorId_(String(b.id))) { marcarProcesado_('sal_' + sid); return Object.assign(estado_(u, b, true), { repetido: true }); }
       exigir_(si_(b.sin_entrada), 'Ese vehículo no figura adentro');
-      exigir_(chapa || txt_(b.salida_obs, 300), 'Falta la chapa o una nota de quién sale');
+      exigir_(chapa || txt_(b.salida_obs, 300) || txt_(b.conductor_nombre, 120) || String(b.conductor_ci || '').trim() || (Array.isArray(b.docs_salida) && b.docs_salida.length) || fotoSalida, 'Falta la chapa o una nota de quién sale');
+      if (!chapa && !txt_(b.salida_obs, 300)) b.salida_obs = ['Sin chapa', txt_(b.conductor_nombre, 120), b.conductor_ci ? 'CI ' + b.conductor_ci : ''].filter(Boolean).join(' · ');
       const lista = chapaLista_(chapa); const fase = si_(p.fase_implementacion); const esPer = !!(lista && lista.tipo === 'periodico');
       // En fase de implementación es normal que salga quien entró antes de empezar a usar el app: se registra sin alerta.
       const n = { id: sid, estado: 'salio', periodico: esPer ? 'si' : '', fecha: dia_(ms), entrada_en: '', chapa: chapa, conductor_nombre: txt_(b.conductor_nombre, 120), conductor_ci: String(b.conductor_ci || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20), destino: '', motivo: fase ? 'Sin entrada (fase de implementación)' : '', tipo: CONFIG.TIPOS.indexOf(b.tipo) >= 0 ? b.tipo : 'otro', entrada_porton: '', salida_porton: porton, alertas: fase ? '' : 'salida_sin_entrada', sin_chapa: chapa ? '' : 'si', entrada_ms: '', salida_en: iso_(ms), salida_ms: String(ms), salida_por: u.nombre, salida_por_id: u.id, personas_salida: String(pers), salida_obs: txt_(b.salida_obs, 300), revisado: lista_(b.revisado).join(','), foto_salida: fotoSalida, foto_mini: '', app_version: txt_(b.appv, 12) };

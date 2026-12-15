@@ -229,6 +229,8 @@ async function enviarCola() {
     for (;;) {
       const it = cola.filter(x => !x.error)[0]; if (!it) break;
       const cuerpo = JSON.parse(JSON.stringify(it.cuerpo)); if (it.tipo === 'entrada') cuerpo.mov.enviado_ms = Date.now(); else cuerpo.enviado_ms = Date.now();
+      // Salida sin entrada y sin chapa: el servidor pide una nota de quién sale; si el portero cargó el nombre o la cédula, va como nota.
+      if (it.tipo === 'salida' && cuerpo.sin_entrada && !cuerpo.chapa && !String(cuerpo.salida_obs || '').trim()) cuerpo.salida_obs = ['Sin chapa', cuerpo.conductor_nombre, cuerpo.conductor_ci ? 'CI ' + cuerpo.conductor_ci : '', (TIPOS.find(t => t[0] === cuerpo.tipo) || [])[1]].filter(Boolean).join(' · ');
       let r = null; it.intentos++;
       try { r = await api(Object.assign({ accion: ACCION[it.tipo] }, cuerpo), { timeout: 70000 }); } catch (e) { reintentarLuego(); break; }
       if (r && r.ok) { esperaReintento = 8000; await quitarDeCola(it.id); aplicarEstado(r); if (alEnviar[it.id]) { try { alEnviar[it.id](r); } catch (e) {} delete alEnviar[it.id]; } continue; }
