@@ -42,7 +42,7 @@
  * Actualización: pegar el archivo nuevo, guardar, ejecutar "instalar" (agrega hojas y columnas nuevas sin tocar los
  *   datos) y Implementar › Administrar implementaciones › lápiz › Versión "Nueva versión" › Implementar.
  */
-const VERSION = '1.18.2';
+const VERSION = '1.19.0';
 const CONFIG = {
   FOLDER_ID: '',           // vacío = se crea sola la carpeta CARPETA_NOMBRE en "Mi unidad" (el id queda en Propiedades)
   CARPETA_NOMBRE: 'Portería Arroyito-Azotey (base de datos)',
@@ -110,6 +110,7 @@ function doGet() { return ContentService.createTextOutput('Servidor de la porter
 function despachar_(b) {
   const a = String(b.accion || '');
   if (a === 'ping') return { ok: true, v: VERSION, hora: Date.now() };
+  if (a === 'sso') return ssoYpotiCampo_(b);
   const u = sesion_(b);
   switch (a) {
     case 'entrar': return entrar_(u, b);
@@ -268,9 +269,33 @@ function olvidarUsuarios_() { const c = cache_(); if (c) try { c.remove('usuario
 function sesion_(b) {
   const t = normToken_(b.token);
   if (t.length < 10) throw rechazo_('Falta el código de acceso', true);
-  const h = hashToken_(t); const u = usuarios_().filter(x => x.token_hash === h && si_(x.activo))[0];
+  const h = hashToken_(t); const u = usuarios_().filter(x => si_(x.activo) && (x.token_hash === h || (t.indexOf('YC') === 0 && t === tokenYpotiCampo_(x.id))))[0];
   if (!u) { Utilities.sleep(400); throw rechazo_('Código de acceso inválido o dado de baja', true); }
   return u;
+}
+/* ---------- entrada con la cuenta del Ypoti Campo (1.19.0) ----------
+ * El app Ypoti Campo manda su sesión de Supabase; el servidor confirma con
+ * public.mi_vinculo qué usuario de la portería es esa cuenta y devuelve un
+ * código de acceso propio de la cuenta ("YC…", derivado del SECRETO del
+ * servidor: no se guarda y no cambia el código que la persona ya tenía).
+ * Dar de baja al usuario (activo = no) corta también este código. */
+const YPOTI_CAMPO = { url: 'https://qrzziubrtdvlblukdtff.supabase.co', llave: 'sb_publishable_yDiUWnCQEVYmBfjIH-xQjQ_GNDwVV37' };
+function vinculoYpotiCampo_(token, modulo) {
+  const t = String(token || ''); if (!/^[\w-]+\.[\w-]+\.[\w-]+$/.test(t)) return null;
+  const r = UrlFetchApp.fetch(YPOTI_CAMPO.url + '/rest/v1/rpc/mi_vinculo', { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { apikey: YPOTI_CAMPO.llave, Authorization: 'Bearer ' + t }, payload: JSON.stringify({ p_modulo: modulo }) });
+  if (r.getResponseCode() !== 200) return null;
+  let j = null; try { j = JSON.parse(r.getContentText()); } catch (e) {}
+  return j && j.legado_id ? j : null;
+}
+function tokenYpotiCampo_(id) { return 'YC' + hex_(Utilities.computeHmacSha256Signature('ypoti-campo|' + String(id), secreto_())).slice(0, 30).toUpperCase(); }
+function ssoYpotiCampo_(b) {
+  const v = vinculoYpotiCampo_(b.ypoti_token, 'porteria');
+  if (!v) throw rechazo_('Su cuenta de Ypoti Campo no está vinculada a la portería', true);
+  const u = usuarios_().filter(x => x.id === String(v.legado_id) && si_(x.activo))[0];
+  if (!u) throw rechazo_('No se encontró su usuario de la portería o está dado de baja', true);
+  log_(u, 'sso', '', txt_(b.disp, 40), b.appv);
+  return { ok: true, v: VERSION, token: tokenYpotiCampo_(u.id), usuario: pub_(u) };
 }
 function pub_(u) { return { id: u.id, nombre: u.nombre, rol: u.rol, porton: u.porton || '', estancias: lista_(u.estancias), idioma: u.idioma || 'es' }; }
 function esAdmin_(u) { return u.rol === 'admin'; }
