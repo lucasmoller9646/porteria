@@ -225,7 +225,7 @@ const revAviso = f => f && f.rev && !f.rev.ok ? '<div class="card bad small rev"
 const revDe = r => r && r.revision ? { ok: r.revision.ok !== false, problema: r.revision.problema || 'la foto no sirve' } : null;
 /** Pone la revisión de la IA en la foto y cuenta cuántas veces seguidas salió mal en ese lugar. */
 function ponerRev(foto, prev, r) { foto.rev = revDe(r); foto.fallas = (prev && prev.rev && !prev.rev.ok ? prev.fallas || 1 : 0) + (foto.rev && !foto.rev.ok ? 1 : 0); }
-const dudosas = pares => { const l = pares.filter(p => p[1] && p[1].rev && !p[1].rev.ok); const out = l.map(p => p[0] + ': ' + p[1].rev.problema); out.bloquea = l.filter(p => (p[1].fallas || 1) < INTENTOS_FOTO).map(p => p[0]); return out; };
+const dudosas = pares => { const l = pares.filter(p => p[1] && p[1].rev && !p[1].rev.ok); const out = l.map(p => p[0] + ': ' + p[1].rev.problema); out.bloquea = srv118() ? l.filter(p => (p[1].fallas || 1) < INTENTOS_FOTO).map(p => p[0]) : []; return out; }; // con el servidor viejo (baúl y carga juzgados igual) solo avisa
 const dudTxt = d => d.join('; ') + (d.motivo ? ' · motivo del portero: ' + d.motivo : '');
 async function confirmarDudosas(l) {
   if (!l.length) return true;
@@ -339,7 +339,7 @@ const baulObligatorio = f => pideBaul(f.tipo);
 const fotoCargaHtml = () => baulObligatorio(F) ? BL.foto('carga', 'Foto del baúl abierto o de la carga', 'Obligatoria. Con el baúl (o la caja) abierto, o la carga tal como entra.') : BL.foto('carga', 'Foto de la carga (opcional)', 'Sirve para comparar a la salida.');
 const FOTO_AYUDA = 'De frente, que se vean la chapa y quienes van adentro. Esta foto acompaña al vehículo en todas las pantallas.';
 /* La foto de cerca de la chapa va siempre que el vehículo tiene chapa: la IA la lee y comprueba que de verdad sea una chapa, y es la que se muestra en el panel. */
-const fotoChapaHtml = () => F.sinChapa ? '<div id="blk-foto-chapa"></div>' : BL.foto('chapa', 'Foto de la chapa, de cerca', 'Que se lean las letras y los números. La IA la lee y la compara con lo escrito.');
+const fotoChapaHtml = () => F.sinChapa || !srv118() ? '<div id="blk-foto-chapa"></div>' : BL.foto('chapa', 'Foto de la chapa, de cerca', 'Que se lean las letras y los números. La IA la lee y la compara con lo escrito.');
 function rb(n) { const fa = $('#f-faltan'); if (fa) fa.innerHTML = ''; const el = $('#blk-' + n); if (!el) return; const html = n.indexOf('foto-') === 0 ? (n === 'foto-chapa' ? fotoChapaHtml() : n === 'foto-vehiculo' ? BL.foto('vehiculo', 'Foto de frente, con las personas', FOTO_AYUDA) : n === 'foto-ci' ? BL.foto('ci', 'Cédula del conductor', 'Foto del frente de la cédula: los datos se leen solos.') : fotoCargaHtml()) : BL[n](); el.outerHTML = html; }
 VISTAS.entrada = {
   html: a => {
@@ -413,7 +413,7 @@ ACC['f-registrar'] = async el => {
   const f = F; const faltan = []; const paso = f.destino === PASO();
   const restr = restricto(); const leyendo = ['chapa', 'vehiculo', 'ci', 'carga', 'rostro'].some(k => f.fotos[k] && f.fotos[k].estado === 'leyendo' && Date.now() - f.fotos[k].t < 30000) || (restr && docsLeyendo('f', f.otras));
   if (leyendo) { toast('Espere un momento: se está leyendo la foto'); return; }
-  if (!f.sinChapa && !f.fotos.chapa) faltan.push(['foto-chapa', 'la foto de la chapa, de cerca']);
+  if (!f.sinChapa && srv118() && !f.fotos.chapa) faltan.push(['foto-chapa', 'la foto de la chapa, de cerca']);
   if (!f.fotos.vehiculo) faltan.push(['foto-vehiculo', 'la foto de hoy, de frente, con las personas']);
   if (f.tipo === 'maquinaria' && !String(f.descripcion).trim()) faltan.push(['desc', 'qué máquina es']);
   if (!f.sinChapa && f.chapa.length < 5) faltan.push(['chapa', 'la chapa completa']);

@@ -197,7 +197,11 @@ async function api(body, opc) {
 /* Para las pantallas de consulta: devuelve la respuesta o lanza el error con el texto del servidor. */
 const PIDE_IDENTIDAD = { anular: 'Anular el registro', cerrar: 'Cerrar sin salida', periodico_corregir: 'Corregir el paso', chapa_corregir: 'Corregir la chapa', usuario_guardar: 'Guardar el usuario', chapa_guardar: 'Guardar la chapa', chapa_borrar: 'Quitar la chapa', param_guardar: 'Cambiar la configuración' };
 async function pedir(body, opc) { if (body && PIDE_IDENTIDAD[body.accion] && !(await identidad(PIDE_IDENTIDAD[body.accion]))) throw new Error('No se confirmó: no se guardó nada'); const r = await api(body, opc); if (!r || !r.ok) throw new Error((r && r.error) || 'el servidor no respondió'); return r; }
+/* Versión del servidor: lo nuevo del app que necesita el servidor nuevo se enciende recién cuando el servidor lo tiene. */
+const verMin = (v, min) => { const a = String(v || '0').split('.').map(Number), b = min.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; } return true; };
+const srv118 = () => verMin(D.sv, '1.18.0');
 function aplicarEstado(r) {
+  if (r && r.v) D.sv = r.v;
   if (!r || !r.ok) return;
   if (r.hora) { D.desfase = r.hora - Date.now(); D.ultSync = Date.now(); }
   if (r.usuario && ses) { const cambio = JSON.stringify(ses.usuario) !== JSON.stringify(r.usuario); ses.usuario = r.usuario; if (cambio) { ls.set('por.ses', ses); pintarCabecera(); pintarNav(); } }
