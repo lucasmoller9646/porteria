@@ -240,8 +240,17 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
   await B.page.click('[data-a="f-destino"][data-v="Guayevi"]'); await B.page.click('[data-a="f-motivo"][data-v="Trabajo"]'); await B.page.check('[data-a="f-sindoc"]'); await B.page.fill('#f-nombre', 'Ramón de la bici'); await B.page.click('[data-a="f-carga"][data-v="no"]');
   await conBaul(B.page); await conChapa(B.page); await B.page.click('[data-a="f-registrar"]'); await B.page.waitForSelector('.okscreen'); assert(/Sin señal/.test(await B.page.textContent('.okscreen'))); await B.page.click('[data-a="ok-listo"]'); await B.page.waitForSelector('#pc');
   assert(/1 pendiente/.test(await B.page.textContent('#net'))); assert.strictEqual(E.tabla('vivo').filter(x => x.tipo === 'bicicleta').length, 0); await cap(B.page, '19_sin_senal');
+  // sin señal y con chapa: la foto de la chapa se saca igual (sin lectura) y viaja con el registro; un camión no pide foto del baúl ni de la carga
+  await B.page.fill('#pc', 'OFF 123'); await B.page.click('[data-a="p-continuar"]'); await B.page.waitForSelector('[data-a="f-registrar"]');
+  await foto(B.page, '#blk-foto-chapa [data-a="f-foto"]'); await B.page.waitForFunction(() => /Foto guardada/.test(document.querySelector('#blk-foto-chapa').textContent));
+  await foto(B.page, '#blk-foto-vehiculo [data-a="f-foto"]'); await B.page.click('[data-a="f-tipo"][data-v="camion"]'); await B.page.click('[data-a="f-destino"][data-v="Ypoti"]'); await B.page.click('[data-a="f-motivo"][data-v="Trabajo"]');
+  await B.page.check('[data-a="f-sindoc"]'); await B.page.fill('#f-nombre', 'Camionero sin señal'); await foto(B.page, '#blk-foto-rostro [data-a="f-foto"]'); await B.page.click('[data-a="f-carga"][data-v="si"]');
+  assert.strictEqual(await B.page.locator('#blk-foto-carga').count(), 0, 'un camión no pide foto del baúl ni de la carga');
+  await B.page.click('[data-a="f-registrar"]'); await B.page.waitForSelector('.okscreen'); assert(/Sin señal/.test(await B.page.textContent('.okscreen'))); await B.page.click('[data-a="ok-listo"]'); await B.page.waitForSelector('#pc');
+  assert(/2 pendientes/.test(await B.page.textContent('#net')), await B.page.textContent('#net'));
   await B.page.reload().catch(() => {});
   await B.ctx.setOffline(false); await B.page.goto(url); await B.page.waitForSelector('#pc'); await B.page.waitForFunction(() => window.__porteria.cola.length === 0, null, { timeout: 15000 });
+  { const off = E.tabla('vivo').filter(x => x.chapa === 'OFF123')[0]; assert(off && off.foto_chapa && !off.foto_carga, 'la foto de la chapa sacada sin señal llega con el registro'); assert(E.post({ accion: 'anular', token: ADMIN, id: off.id, motivo: 'prueba' }).ok); await sync(B.page); }
   v = E.tabla('vivo').filter(x => x.tipo === 'bicicleta'); assert(v.length === 1 && v[0].sin_chapa === 'si' && v[0].destino === 'Guayevi' && v[0].foto_vehiculo && v[0].conductor_nombre === 'Ramón de la bici' && v[0].alertas === 'sin_documento'); assert(/En línea/.test(await B.page.textContent('#net')));
   await sync(C.page); await C.page.click('[data-a="p-sin-chapa"]'); await C.page.click('[data-a="sc-sentido"][data-v="salida"]'); await C.page.waitForSelector('[data-a="abrir-salida"]'); assert(/Bicicleta sin chapa/.test(await C.page.textContent('#vista'))); await cap(C.page, '20_sale_sin_chapa'); await C.page.click('#cab-volver'); await C.page.click('#cab-volver'); await C.page.waitForSelector('#pc');
   paso('sin señal: el registro queda en el teléfono (aun cerrando el app) y se envía solo al volver la conexión');

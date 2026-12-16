@@ -251,7 +251,7 @@ function docsHtml(g, n, tituloTxt, etiqueta, extra) {
       '<label class="check"><input type="checkbox" data-a="doc-sin"' + at + (d.sin ? ' checked' : '') + '> No presentó documento</label></div>'; }).join('') + '</div>';
 }
 const docsFaltan = (g, n) => docsDe(g, n).filter(d => !d.foto).length; // sin documento: foto del rostro
-const docsLeyendo = (g, n) => docsDe(g, n).some(d => d.foto && d.foto.estado === 'leyendo' && Date.now() - d.foto.t < 30000);
+const docsLeyendo = (g, n) => docsDe(g, n).some(d => d.foto && d.foto.estado === 'leyendo' && Date.now() - d.foto.t < 12000);
 function docsPayload(g, n, fotos, pref) { return docsDe(g, n).map((d, i) => { if (d.foto && !d.foto.id) fotos[pref + (i + 1)] = d.foto.data; return { nombre: String(d.nombre).trim(), ci: d.sin ? '' : String(d.ci).trim(), sin: d.sin, foto: d.foto && d.foto.id ? d.foto.id : '' }; }); }
 INP.doc = el => { const o = GR[el.dataset.g](); if (!o) return; const ix = Number(el.dataset.ix); docsDe(el.dataset.g, ix + 1)[ix][el.dataset.k] = el.value; o.tocado = true; };
 ACC['doc-sin'] = el => { const g = el.dataset.g, o = GR[g](); if (!o) return; const ix = Number(el.dataset.ix); const d = docsDe(g, ix + 1)[ix]; d.sin = el.checked; d.foto = null; o.tocado = true; REPINTA[g](); };
@@ -326,7 +326,7 @@ const BL = {
   personas: () => '<div id="blk-personas" class="stack tight"><span class="lbl">' + lblTotal(F.tipo, 'entran') + '</span><div class="stepper"><button type="button" data-a="f-menos" aria-label="Una persona menos">−</button><span class="n" aria-live="polite">' + (F.otras + 1) + '</span><button type="button" data-a="f-mas" aria-label="Una persona más">+</button><span class="muted">' + ayudaTotal(F.tipo) + '</span></div>' +
     (F.iaPers !== null && F.iaPers !== undefined && F.iaPers !== F.otras + 1 ? '<p class="hint">En la foto se ' + (F.iaPers === 1 ? 've 1 persona' : 'ven ' + F.iaPers + ' personas') + ': cuente bien.</p>' : '') + '</div>',
   carga: () => '<div id="blk-carga" class="stack tight"><span class="lbl">¿Lleva carga?</span><div class="chips"><button type="button" class="chip' + (F.carga === false ? ' on' : '') + '" aria-pressed="' + (F.carga === false) + '" data-a="f-carga" data-v="no">Sin carga</button><button type="button" class="chip' + (F.carga === true ? ' on' : '') + '" aria-pressed="' + (F.carga === true) + '" data-a="f-carga" data-v="si">📦 Con carga</button></div>' +
-    (F.carga === true ? '<label class="f"><span>Qué lleva</span><input type="text" data-i="f" data-k="carga_detalle" maxlength="200" value="' + h(F.carga_detalle) + '"></label>' : '') + (F.carga === true || baulObligatorio(F) ? fotoCargaHtml() : '') + '</div>'
+    (F.carga === true ? '<label class="f"><span>Qué lleva</span><input type="text" data-i="f" data-k="carga_detalle" maxlength="200" value="' + h(F.carga_detalle) + '"></label>' : '') + (tieneBaul(F.tipo) && (F.carga === true || baulObligatorio(F)) ? fotoCargaHtml() : '') + '</div>'
 };
 /* Alta seguridad: el baúl abierto (o la carga) se fotografía siempre a la entrada y a la salida. A pie, en bicicleta, en moto o en una máquina no hay baúl. */
 /* Foto del baúl (chave del administrador): solo autos y camionetas, menos los directores. */
@@ -382,7 +382,7 @@ function buscarHist() { if (!F) return; const c = F.sinChapa ? '' : F.chapa; F.l
 INP['f-chapa'] = el => { F.chapa = normChapa(el.value); const fp = $('#f-pais'); if (fp) fp.innerHTML = lineaPais(F.chapa, F.chapa === F.chapa_ia ? F.chapa_pais_ia : ''); F.tocado = true; F.hist = null; F.conocido = false; clearTimeout(histT); histT = setTimeout(buscarHist, 300); };
 INP.f = el => { F[el.dataset.k] = el.value; F.tocado = true; const fa = $('#f-faltan'); if (fa && fa.firstChild) fa.innerHTML = ''; };
 ACC['f-usar-ia'] = () => { F.chapa = F.chapa_ia; rb('chapa'); buscarHist(); };
-ACC['f-tipo'] = el => { F.tipo = el.dataset.v; F.tocado = true; rb('tipo'); rb('carga'); if ((F.tipo === 'bicicleta' || F.tipo === 'a_pie') && !F.chapa && !F.sinChapa) F.sinChapa = true; rb('chapa'); rb('desc'); };
+ACC['f-tipo'] = el => { F.tipo = el.dataset.v; F.tocado = true; rb('tipo'); rb('carga'); if ((F.tipo === 'bicicleta' || F.tipo === 'a_pie') && !F.chapa && !F.sinChapa) F.sinChapa = true; rb('chapa'); rb('foto-chapa'); rb('desc'); };
 ACC['f-destino'] = el => { F.destino = el.dataset.v; F.tocado = true; rb('destino'); rb('motivo'); };
 ACC['f-motivo'] = el => { F.motivo = el.dataset.v; F.tocado = true; rb('motivo'); };
 ACC['f-sindoc'] = el => { F.sin_documento = el.checked; F.tocado = true; rb('ci'); };
@@ -411,7 +411,7 @@ ACC['f-foto'] = async el => {
 };
 ACC['f-registrar'] = async el => {
   const f = F; const faltan = []; const paso = f.destino === PASO();
-  const restr = restricto(); const leyendo = ['chapa', 'vehiculo', 'ci', 'carga', 'rostro'].some(k => f.fotos[k] && f.fotos[k].estado === 'leyendo' && Date.now() - f.fotos[k].t < 30000) || (restr && docsLeyendo('f', f.otras));
+  const restr = restricto(); const leyendo = ['chapa', 'vehiculo', 'ci', 'carga', 'rostro'].some(k => f.fotos[k] && f.fotos[k].estado === 'leyendo' && Date.now() - f.fotos[k].t < 12000) || (restr && docsLeyendo('f', f.otras));
   if (leyendo) { toast('Espere un momento: se está leyendo la foto'); return; }
   if (!f.sinChapa && srv118() && !f.fotos.chapa) faltan.push(['foto-chapa', 'la foto de la chapa, de cerca']);
   if (!f.fotos.vehiculo) faltan.push(['foto-vehiculo', 'la foto de hoy, de frente, con las personas']);
@@ -426,12 +426,12 @@ ACC['f-registrar'] = async el => {
   if (f.carga === null) faltan.push(['carga', 'si lleva carga o no']);
   if (baulObligatorio(f) && !f.fotos.carga) faltan.push(['carga', 'la foto del baúl abierto o de la carga']);
   if (faltan.length) { $('#f-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(x => h(x[1])).join('; ') + '.</div>'; let b = $('#blk-' + faltan[0][0]); if (!b && vistaActual().nombre === 'reingreso') { reemplazar('entrada', { nueva: f.id }); $('#f-faltan').innerHTML = '<div class="card bad"><b>Falta:</b> ' + faltan.map(x => h(x[1])).join('; ') + '.</div>'; b = $('#blk-' + faltan[0][0]); } if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-  const dud = dudosas([['chapa', !f.sinChapa && f.fotos.chapa], ['vehículo', f.fotos.vehiculo], [f.sin_documento ? 'rostro del conductor' : 'cédula del conductor', f.sin_documento ? f.fotos.rostro : f.fotos.ci], ['baúl o carga', (f.carga === true || baulObligatorio(f)) && f.fotos.carga]].concat(restr ? docsDudosas('f', f.otras, i => 'acompañante ' + (i + 1)) : []));
+  const dud = dudosas([['chapa', !f.sinChapa && f.fotos.chapa], ['vehículo', f.fotos.vehiculo], [f.sin_documento ? 'rostro del conductor' : 'cédula del conductor', f.sin_documento ? f.fotos.rostro : f.fotos.ci], ['baúl o carga', tieneBaul(f.tipo) && (f.carga === true || baulObligatorio(f)) && f.fotos.carga]].concat(restr ? docsDudosas('f', f.otras, i => 'acompañante ' + (i + 1)) : []));
   if (!(await confirmarDudosas(dud))) return;
   if (!exigirPorton()) return; el.disabled = true; if (!(await conIdentidad('Confirmar el registro'))) { el.disabled = false; return; }
   const chapa = f.sinChapa ? '' : f.chapa; const hora = Date.now();
   const mov = { id: f.id, tipo: f.tipo, chapa: chapa, destino: f.destino, motivo: paso ? 'De paso' : f.motivo, motivo_detalle: f.motivo_detalle.trim(), conductor_nombre: f.conductor_nombre.trim(), conductor_ci: String(f.conductor_ci).trim(), sin_documento: f.sin_documento, otras_personas: f.otras, carga: f.carga === true, carga_detalle: f.carga === true ? f.carga_detalle.trim() : '', porton: porton(), hora_tel_ms: hora, mini: f.mini || '', descripcion: String(f.descripcion || '').trim(), chapa_ia: f.chapa_ia, ci_ia: f.ci_ia, foto_chapa: '', foto_vehiculo: '', foto_ci: '', foto_carga: '', reingreso: !!f.ant };
-  const fotos = {}; ['chapa', 'vehiculo', 'ci', 'carga'].forEach(k => { const x = f.fotos[k]; if (!x || (k === 'chapa' && f.sinChapa) || (k === 'carga' && f.carga !== true && !baulObligatorio(f)) || (k === 'ci' && f.sin_documento)) return; if (x.id) mov['foto_' + k] = x.id; else fotos[k] = x.data; });
+  const fotos = {}; ['chapa', 'vehiculo', 'ci', 'carga'].forEach(k => { const x = f.fotos[k]; if (!x || (k === 'chapa' && f.sinChapa) || (k === 'carga' && (!tieneBaul(f.tipo) || (f.carga !== true && !baulObligatorio(f)))) || (k === 'ci' && f.sin_documento)) return; if (x.id) mov['foto_' + k] = x.id; else fotos[k] = x.data; });
   mov.acompanantes = restr ? docsPayload('f', f.otras, fotos, 'doc') : [];
   const yaAdentro = chapa ? abiertoPorChapa(chapa) : null;
   { const ip = chapa ? infoChapa(chapa, chapa === f.chapa_ia && f.chapa_pais_ia !== 'otro' ? f.chapa_pais_ia : '') : null; mov.chapa_pais = ip ? ip.pais : chapa && chapa === f.chapa_ia && f.chapa_pais_ia ? f.chapa_pais_ia : ''; }
