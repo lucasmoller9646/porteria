@@ -358,7 +358,10 @@ paso('chapa mal anotada: el portero y el administrador la corrigen; queda la ant
   E.fetch = (url, o, reg) => { if (!/anthropic/.test(url)) return fPrev(url, o, reg); const t = reg.cuerpo.messages[0].content[1].text; pedidos.push(t);
     const o2 = /BAÚL ABIERTO/.test(t) ? { foto_ok: false, problema: 'el baúl está cerrado', contenido: 'auto blanco de atrás' } : /CARA de una persona/.test(t) ? { foto_ok: true, problema: '', contenido: 'hombre de frente' } : /documento de identidad/.test(t) ? Object.assign({}, iaResp.ci, { foto_ok: false, problema: 'la cédula está cortada' }) : Object.assign({}, iaResp.vehiculo, { foto_ok: true, problema: '' });
     return { code: 200, body: { content: [{ type: 'text', text: JSON.stringify(o2) }] } }; };
-  r = E.post({ accion: 'ia_foto', token: P2, clase: 'carga', mov_id: 'mrevision00001', imagen: JPG }); assert(r.ok && r.foto && r.revision && r.revision.ok === false && r.revision.problema === 'el baúl está cerrado', JSON.stringify(r)); assert(!r.lectura, 'el baúl no se lee, solo se revisa');
+  r = E.post({ accion: 'ia_foto', token: P2, clase: 'carga', tipo: 'auto', baul: true, mov_id: 'mrevision00001', imagen: JPG }); assert(r.ok && r.foto && r.revision && r.revision.ok === false && r.revision.problema === 'el baúl está cerrado', JSON.stringify(r)); assert(!r.lectura, 'el baúl no se lee, solo se revisa');
+  r = E.post({ accion: 'ia_foto', token: P2, clase: 'carga', tipo: 'camion', mov_id: 'mrevision00001', imagen: JPG }); assert(r.ok && /CARGA que lleva/.test(pedidos[pedidos.length - 1]) && !/BAÚL ABIERTO/.test(pedidos[pedidos.length - 1]), 'la carga de un camión no se juzga como baúl (la lona cerrada vale)');
+  r = E.post({ accion: 'ia_foto', token: P2, clase: 'chapa', mov_id: 'mrevision00001', imagen: JPG }); assert(r.ok && /DE CERCA, a la CHAPA/.test(pedidos[pedidos.length - 1]) && r.lectura && r.lectura.chapa && r.revision, 'la foto de la chapa se lee y se revisa: ' + JSON.stringify(r));
+  assert.deepStrictEqual(E.fetches.filter(f => /anthropic/.test(f.url)).pop().cuerpo.output_config.format.schema.required, ['foto_ok', 'problema', 'chapa', 'pais', 'confianza']);
   assert.strictEqual(E.fetches.filter(f => /anthropic/.test(f.url)).pop().cuerpo.output_config.format.schema.required.indexOf('foto_ok') >= 0, true);
   r = E.post({ accion: 'ia_foto', token: P2, clase: 'sdoc1', rostro: true, mov_id: 'mrevision00001', imagen: JPG }); assert(r.ok && r.revision.ok === true && /CARA/.test(pedidos[pedidos.length - 1]), 'sin documento: se revisa la cara');
   r = E.post({ accion: 'ia_foto', token: P2, clase: 'ci', mov_id: 'mrevision00001', imagen: JPG }); assert(r.ok && r.revision.ok === false && r.lectura && r.lectura.numero, 'la cédula se lee y además se revisa');
@@ -416,6 +419,26 @@ paso('revisión de registros por la IA: une la salida suelta, cierra la entrada 
   const xN = E.tabla('vivo').filter(x => x.id === sN)[0]; assert(/Sin chapa · Juan Moto/.test(xN.salida_obs), xN.salida_obs);
   assert(!E.post({ accion: 'salida', token: P2, sal_id: id('s'), chapa: '', sin_entrada: true, personas_salida: 1, porton: 'Arroyito', tipo: 'moto' }).ok, 'sin nada que la identifique, no'); }
 paso('salida sin entrada sin chapa: basta el nombre o la cédula de quien sale');
+
+/* foto de la chapa y panel de la TV */
+{ const m1 = mov({ chapa: 'PNL 123' }); r = E.post({ accion: 'entrada', token: P1, mov: m1, fotos: { chapa: JPG, vehiculo: JPG } }); assert(r.ok, r.error);
+  const v1 = E.tabla('vivo').filter(x => x.id === m1.id)[0]; assert(v1.foto_chapa && v1.foto_chapa !== v1.foto_vehiculo, 'la foto de la chapa queda en su columna');
+  assert.strictEqual(E.tabla('vehiculos').filter(x => x.chapa === 'PNL123')[0].ultima_foto_chapa, v1.foto_chapa, 'el índice de vehículos guarda la última foto de la chapa');
+  const m2 = mov({ chapa: 'PNL 456', tipo: 'camion', carga: 'no' }); r = E.post({ accion: 'entrada', token: P1, mov: m2, fotos: { vehiculo: JPG } }); assert(r.ok, r.error);
+  assert(/administrador o un usuario visualizador/.test(E.post({ accion: 'panel', token: P1 }).error), 'el portero no usa el panel');
+  let p = E.post({ accion: 'panel', token: VY }); assert(p.ok, p.error);
+  const a1 = p.adentro.filter(x => x.id === m1.id)[0], a2 = p.adentro.filter(x => x.id === m2.id)[0];
+  assert(a1.foto_chapa === v1.foto_chapa && a1.foto_chapa_de === 'chapa' && a1.chapa === 'PNL123' && a1.tipo_txt === 'Camioneta', JSON.stringify(a1));
+  assert(a2.foto_chapa && a2.foto_chapa_de === 'vehiculo', 'sin foto de la chapa, la del vehículo');
+  r = E.post({ accion: 'salida', token: P2, sal_id: 's' + id(), id: m1.id, chapa: 'PNL123', personas_salida: 3, porton: 'Azotey', hora_tel_ms: E.reloj.ahora() }); assert(r.ok, r.error);
+  const m3 = mov({ chapa: 'PNL 123' }); r = E.post({ accion: 'entrada', token: P1, mov: m3, fotos: { vehiculo: JPG } }); assert(r.ok, r.error);
+  p = E.post({ accion: 'panel', token: ADMIN, horas: 2 }); const a3 = p.adentro.filter(x => x.id === m3.id)[0];
+  assert(a3.foto_chapa === v1.foto_chapa && a3.foto_chapa_de === 'anterior', 'sin foto nueva, la última de cerca de esa chapa');
+  assert(p.ultimos.some(x => x.id === m1.id && x.salida_ms && x.estado === 'salio'), 'los últimos movimientos incluyen las salidas');
+  assert(E.post({ accion: 'foto', token: VY, id: a1.foto_chapa }).imagen, 'la foto se trae con la acción foto');
+  [m2, m3].forEach(m => E.post({ accion: 'anular', token: ADMIN, id: m.id, motivo: 'prueba' }));
+}
+paso('foto de la chapa: se guarda, pasa al índice y el panel la entrega (o la última de esa chapa)');
 
 /* token nuevo y baja */
 const uY = E.post({ accion: 'usuarios_lista', token: ADMIN }).usuarios.filter(u => u.nombre === 'Director Ypoti')[0];
