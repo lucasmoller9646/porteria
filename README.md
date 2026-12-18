@@ -6,6 +6,12 @@ Sigue la misma receta de los otros apps de campo (Registro de manejo, Orden de c
 
 - **Versión**: app 1.4.0 · servidor 1.3.0 (Apps Script) · servidor 2.0.0 (Supabase, dentro del Ypoti Campo)
 
+## Novedades 1.20.0 · Servidor en Supabase (18/12/2026)
+
+- El app manda cada pedido a la función `porteria-puente` del Supabase (`https://qrzziubrtdvlblukdtff.supabase.co/functions/v1/porteria-puente`), que hoy lo reenvía al mismo Apps Script (1.19) y anota cada pedido (acción, portero, tiempo, error). `config.json` apunta allí, y los teléfonos lo toman solos.
+- Respaldo: si el Supabase no atiende (sin conexión o HTTP distinto de 200), el pedido va al Apps Script de antes (el pedido no había salido: no hay movimientos repetidos).
+- Dentro del Ypoti Campo, pasar del Apps Script al puente no borra lo guardado en el teléfono: es la misma base.
+
 ## Novedades 1.4.0 · Dentro del Ypoti Campo (27/11/2026)
 - Abierto dentro del app **Ypoti Campo**, el app web recibe del app nativo (`window.YPOTI_CAMPO`) la dirección del servidor nuevo en **Supabase** y un código de acceso propio de ese teléfono: no pide el código y no lee `config.json`.
 - Cada registro (entrada, salida, periódico) y cada cambio de administración se confirma con **Face ID o huella** (o la contraseña del Ypoti Campo) por `window.YpotiCampo.confirmar`. Sin confirmar, no se registra nada.

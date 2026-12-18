@@ -101,10 +101,15 @@ if (!cfg.disp) { cfg.disp = nuevoId('d'); ls.set('por.cfg', cfg); }
 let ses = ls.get('por.ses', null);
 /* Dentro del Ypoti Campo: el app nativo pone el servidor (Supabase) y el código de acceso de este teléfono.
    Fuera del app no hay YPOTI_CAMPO y todo sigue igual que siempre. */
+/* 1.20: el servidor es la función porteria-puente del Supabase; si no atiende, el Apps Script de siempre (la misma base). */
+const APPS_SCRIPT_ENDPOINT = 'https://script.google.com/macros/s/AKfycbynAgG_6_eQvthP-liz9LHLjK7mielKkScDTq08_Gq8eRBDwEFR9Vki77PZqgO-7_A/exec';
+const PUENTE_ENDPOINT = 'https://qrzziubrtdvlblukdtff.supabase.co/functions/v1/porteria-puente';
+function mismaBase(a, b) { return [a, b].every(u => u === APPS_SCRIPT_ENDPOINT || u === PUENTE_ENDPOINT); }
+function fetchServidor(url, o) { if (url !== PUENTE_ENDPOINT) return fetch(url, o); return fetch(url, o).then(r => r.status === 200 ? r : fetch(APPS_SCRIPT_ENDPOINT, o)).catch(e => { if (e && e.name === 'AbortError') throw e; return fetch(APPS_SCRIPT_ENDPOINT, o); }); }
 const YC = window.YPOTI_CAMPO && /^(https:\/\/|http:\/\/localhost[:/])\S+$/.test(window.YPOTI_CAMPO.endpoint || '') && String(window.YPOTI_CAMPO.token || '').length >= 10 ? window.YPOTI_CAMPO : null;
 if (YC) {
   // Otro servidor: lo guardado del anterior no corresponde a esta base.
-  if (cfg.endpoint !== YC.endpoint) { ls.del('por.datos'); ls.del('por.veh'); }
+  if (cfg.endpoint !== YC.endpoint && !mismaBase(cfg.endpoint, YC.endpoint)) { ls.del('por.datos'); ls.del('por.veh'); }
   cfg.endpoint = YC.endpoint; delete cfg.endpoint_manual; ls.set('por.cfg', cfg);
   ses = { token: YC.token, usuario: ses && ses.token === YC.token && ses.usuario && ses.usuario.rol ? ses.usuario : (YC.usuario || { nombre: '', rol: '' }) };
   ls.set('por.ses', ses);
@@ -187,7 +192,7 @@ async function api(body, opc) {
   const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null; const to = setTimeout(() => { if (ctrl) ctrl.abort(); }, opc.timeout || 30000);
   const cuerpo = Object.assign({ token: ses ? ses.token : undefined, appv: APP_VERSION, disp: cfg.disp, vd: vehDesde() }, body);
   try {
-    const res = await fetch(cfg.endpoint, { method: 'POST', body: JSON.stringify(cuerpo), redirect: 'follow', signal: ctrl ? ctrl.signal : undefined });
+    const res = await fetchServidor(cfg.endpoint, { method: 'POST', body: JSON.stringify(cuerpo), redirect: 'follow', signal: ctrl ? ctrl.signal : undefined });
     const txt = await res.text(); let j = null; try { j = JSON.parse(txt); } catch (e) { throw new Error('el servidor respondió algo inesperado (HTTP ' + res.status + ')'); }
     if (j && j.sesion_invalida && ses && cuerpo.token === ses.token && !opc.sinCorte) sesionVencida(j.error);
     return j;
