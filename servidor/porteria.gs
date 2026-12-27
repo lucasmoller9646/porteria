@@ -503,12 +503,12 @@ const BUSCAR_TXT_ = {
 /** Horas entre la primera foto y la de la ficha: dice cuánto vale la ropa. */
 const horasTxt_ = (f, refMs) => { const n = Math.round(Math.abs((refMs || Date.now()) - Number(f.entrada_ms)) / 360000) / 10; return isFinite(n) && Number(f.entrada_ms) ? (n < 48 ? String(n).replace('.', ',') + ' h de diferencia' : Math.round(n / 24) + ' días de diferencia') : ''; };
 /** Paso 1 (rápido): por la descripción y la miniatura elige las fichas parecidas. Devuelve { error } o { foto_ok, problema, tipo, chapa, orden: [índices] }. */
-function buscarElegir_(data, fichas, caso, refMs) {
+function buscarElegir_(data, fichas, caso, refMs, modelo) {
   const r = { foto_ok: true, problema: '', tipo: '', chapa: '', orden: [] }; if (!fichas.length) return r;
-  const c = [imgJpg_(data), { type: 'text', text: 'BUSCAR SIN CHAPA. ' + BUSCAR_TXT_[caso][0] + ' Si en la primera foto hay varios vehículos, interesa el más cercano, en el centro. Cada ficha trae número, descripción y a veces una miniatura. Elija las que podrían ser el MISMO vehículo, de la más a la menos parecida: hasta ' + BUSCAR_.FINALISTAS + ', y ninguna que sea claramente otro. Una calcomanía o un dibujo que coincide vale más que el color. ' + BUSCAR_REGLA_ + ' Si se lee la chapa, escríbala; si no, vacío. "foto_ok" en false solo si no se distingue ningún vehículo. Responda SOLO con JSON.' }];
+  const c = [imgJpg_(data), { type: 'text', text: 'BUSCAR SIN CHAPA. ' + BUSCAR_TXT_[caso][0] + ' Si en la primera foto hay varios vehículos, interesa el más cercano, en el centro. Cada ficha trae número, descripción y a veces una miniatura. Esto es solo una preselección: después otra revisión mira las fotos grandes. Elija SIEMPRE las ' + BUSCAR_.FINALISTAS + ' fichas más parecidas (o todas si hay menos), de la más a la menos parecida, aunque no esté seguro: dejar afuera la correcta es el peor error. Las descripciones las escribió otra lectura y pueden nombrar distinto el color o la marca. Una calcomanía o un dibujo que coincide vale más que el color. ' + BUSCAR_REGLA_ + ' Si se lee la chapa, escríbala; si no, vacío. "foto_ok" en false solo si no se distingue ningún vehículo. Responda SOLO con JSON.' }];
   fichas.forEach((f, i) => { c.push({ type: 'text', text: 'Ficha ' + (i + 1) + ': ' + (TIPO_TXT[f.tipo] || 'Vehículo') + (f.chapa ? ' · chapa ' + f.chapa : '') + ' · ' + horasTxt_(f, refMs) + ' · ' + (txt_(f.descripcion, 120) || 'sin descripción') });
     const m = i < BUSCAR_.MINIS && /^data:image\/jpeg;base64,(.+)$/.exec(String(f.mini || '')); if (m) c.push(imgJpg_(m[1])); });
-  const a = iaContenido_(c, BUSCAR_ESQ1_); if (!a.o) return { error: a.error };
+  const a = iaContenido_(c, BUSCAR_ESQ1_, modelo || prop_('ANTHROPIC_MODEL_ELEGIR')); if (!a.o) return { error: a.error };
   r.foto_ok = a.o.foto_ok !== false; r.problema = r.foto_ok ? '' : txt_(a.o.problema, 140) || 'no se distingue el vehículo'; r.tipo = CONFIG.TIPOS.indexOf(a.o.tipo) >= 0 ? a.o.tipo : ''; r.chapa = normChapa_(a.o.chapa);
   if (!r.foto_ok) return r;
   const sumar = i => { if (i >= 0 && i < fichas.length && r.orden.indexOf(i) < 0 && r.orden.length < BUSCAR_.FINALISTAS) r.orden.push(i); };
@@ -516,12 +516,12 @@ function buscarElegir_(data, fichas, caso, refMs) {
   (Array.isArray(a.o.parecidas) ? a.o.parecidas : []).forEach(x => sumar(ent_(x, 0) - 1)); return r;
 }
 /** Paso 2: compara con las fotos grandes de las elegidas. Devuelve { error } o { candidatos: [{ id, parecido: alto|medio, coincide }] }. */
-function buscarConfirmar_(data, elegidas, caso, refMs) {
+function buscarConfirmar_(data, elegidas, caso, refMs, modelo) {
   if (!elegidas.length) return { candidatos: [] };
   const c = [imgJpg_(data), { type: 'text', text: 'COMPARAR FINALISTAS. ' + BUSCAR_TXT_[caso][1] + ' Si hay varios vehículos, compare el más cercano. Diga cuáles son el mismo vehículo: "alto" solo si es casi seguro, porque coinciden detalles propios (calcomanías, golpes, piezas, combinación de colores) o, con menos de 18 horas, la misma moto Y la misma ropa, y nada lo contradice: que sea de la misma marca, modelo y color no alcanza, porque hay muchas iguales. "medio" si podría ser. No incluya las demás. ' + BUSCAR_REGLA_ + ' En "coincide", en español y en no más de doce palabras, los detalles que coinciden, para que el portero los mire. Puede que no sea ninguna: no fuerce. Responda SOLO con JSON.' }]; const vistas = {};
   elegidas.forEach((f, i) => { try { const d = Utilities.base64Encode(DriveApp.getFileById(f.foto_vehiculo).getBlob().getBytes()); c.push({ type: 'text', text: 'Foto ' + (i + 1) + ' · ' + horasTxt_(f, refMs) }, imgJpg_(d)); vistas[i] = true; } catch (e) {} });
   if (c.length < 3) return { error: 'no se pudieron abrir las fotos de la entrada' };
-  const b = iaContenido_(c, BUSCAR_ESQ2_, prop_('ANTHROPIC_MODEL_COMPARAR') || CONFIG.IA_MODELO_COMPARAR); if (!b.o) return { error: b.error };
+  const b = iaContenido_(c, BUSCAR_ESQ2_, modelo || prop_('ANTHROPIC_MODEL_COMPARAR') || CONFIG.IA_MODELO_COMPARAR); if (!b.o) return { error: b.error };
   const peso = { alto: 2, medio: 1 }, ya = {};
   return { candidatos: (Array.isArray(b.o.candidatas) ? b.o.candidatas : []).map(x => ({ i: ent_(x.n, 0) - 1, parecido: x.parecido, coincide: txt_(x.coincide, 140) })).filter(x => vistas[x.i] && peso[x.parecido] && !ya[x.i] && (ya[x.i] = true))
     .sort((x, y) => peso[y.parecido] - peso[x.parecido] || x.i - y.i).slice(0, BUSCAR_.MOSTRAR).map(x => ({ id: elegidas[x.i].id, parecido: x.parecido, coincide: x.coincide })) };
@@ -546,22 +546,26 @@ function buscarSinChapa_(u, b) {
   log_(u, 'buscar_sin_chapa', sid, fichas.length + ' fichas · ' + (x.foto_ok ? x.orden.length + ' parecidas' : 'foto: ' + x.problema) + ' · ' + seg(), b.appv);
   return Object.assign(r, { ia: true, foto_ok: x.foto_ok, problema: x.problema, tipo: x.tipo, comparadas: fichas.length, parecidas: x.orden.map(i => fichas[i].id) });
 }
-/** Para ejecutar desde el editor: mide la búsqueda con salidas REALES que ya tienen foto a la entrada y a la salida. Para cada una arma la situación
- *  de ese momento (la correcta entre otras 40 entradas sin chapa) y cuenta cuántas veces la encuentra. No escribe nada en la planilla. */
+/** Para ejecutar desde el editor: mide la búsqueda con salidas REALES sin chapa que tienen foto a la entrada y a la salida. Para cada una arma la situación
+ *  de ese momento (la correcta entre otras 40 entradas) y prueba los dos pasos con el modelo chico y con el grande. No escribe nada en la planilla. */
 function probarBusquedaSinChapa() {
-  const N = 12, OTRAS = 40; if (!prop_('ANTHROPIC_API_KEY')) { console.log('FALTA ANTHROPIC_API_KEY en Propiedades del script.'); return; }
+  const N = 14, OTRAS = 40, CH = CONFIG.IA_MODELO, GR = CONFIG.IA_MODELO_COMPARAR; if (!prop_('ANTHROPIC_API_KEY')) { console.log('FALTA ANTHROPIC_API_KEY en Propiedades del script.'); return; }
   const cab = cab_('vivo'); const h = planilla_().getSheetByName('movimientos_' + Utilities.formatDate(new Date(), CONFIG.ZONA, 'yyyy')); const col = h.getRange(1, 1, 1, h.getLastColumn()).getValues()[0];
-  const filas = h.getRange(2, 1, h.getLastRow() - 1, col.length).getValues().map(r => { const o = {}; col.forEach((c, i) => { if (cab.indexOf(c) >= 0) o[c] = valor_(r[i]); }); return o; }).filter(f => f.tipo === 'moto' && f.foto_vehiculo && !si_(f.periodico));
-  const casos = filas.filter(f => f.foto_salida && f.estado === 'salio' && f.entrada_ms).slice(-N); let primera = 0, entre3 = 0, errada = 0, fallos = 0; const t0 = Date.now();
-  for (let k = 0; k < casos.length && Date.now() - t0 < 280000; k++) {
-    const c = casos[k]; const otras = filas.filter(f => f.id !== c.id && !(c.chapa && f.chapa === c.chapa) && Number(f.entrada_ms) < Number(c.salida_ms) && Number(f.entrada_ms) > Number(c.salida_ms) - 5 * 86400000).slice(-OTRAS);
-    const fichas = otras.concat([c]).sort((x, y) => Number(y.entrada_ms) - Number(x.entrada_ms)).map(f => { const o = Object.assign({}, f, { chapa: '' }); try { o.mini = 'data:image/jpeg;base64,' + Utilities.base64Encode(DriveApp.getFileById(f.foto_mini).getBlob().getBytes()); } catch (e) { o.mini = ''; } return o; });
-    const t1 = Date.now(); try { x = buscarComparar_(fotoB64_(c.foto_salida), fichas, 'salida', Number(c.salida_ms)); } catch (e) { x = { error: String(e.message || e) }; }
-    if (x.error) { fallos++; console.log(c.id + ': ERROR · ' + x.error); continue; }
-    const pos = x.candidatos.map(y => y.id).indexOf(c.id); if (pos === 0) primera++; if (pos >= 0) entre3++; else if (x.candidatos.some(y => y.parecido === 'alto')) errada++;
-    console.log(c.id + ' (' + c.descripcion + '): ' + (pos >= 0 ? 'ENCONTRADA en el lugar ' + (pos + 1) + ' (' + x.candidatos[pos].parecido + ')' : 'no la encontró' + (x.candidatos.length ? '; propuso ' + x.candidatos.map(y => y.id + ' ' + y.parecido).join(', ') : '')) + ' · ' + Math.round((Date.now() - t1) / 1000) + ' s');
+  const filas = h.getRange(2, 1, h.getLastRow() - 1, col.length).getValues().map(r => { const o = {}; col.forEach((c, i) => { if (cab.indexOf(c) >= 0) o[c] = valor_(r[i]); }); return o; }).filter(f => f.tipo === 'moto' && f.foto_vehiculo && !si_(f.periodico) && f.estado !== 'anulado');
+  const casos = filas.filter(f => f.foto_salida && f.estado === 'salio' && Number(f.entrada_ms) && !f.chapa).sort((x, y) => x.salida_ms - y.salida_ms).slice(-N); const t0 = Date.now(), minis = {}; let hechos = 0;
+  const mini = f => { if (minis[f.id] === undefined) { try { minis[f.id] = f.foto_mini ? 'data:image/jpeg;base64,' + fotoB64_(f.foto_mini) : ''; } catch (e) { minis[f.id] = ''; } } return minis[f.id]; };
+  const T = { eCh: 0, eGr: 0, cGr: [0, 0, 0], cCh: [0, 0, 0] }; // elegida por cada modelo; confirmación: [primera, entre las tres, otra con parecido alto]
+  for (let k = 0; k < casos.length && Date.now() - t0 < 290000; k++) {
+    const c = casos[k], ref = Number(c.salida_ms); const otras = filas.filter(f => f.id !== c.id && Number(f.entrada_ms) < ref && Number(f.entrada_ms) > ref - 5 * 86400000).sort((x, y) => x.entrada_ms - y.entrada_ms).slice(-OTRAS);
+    const fichas = otras.concat([c]).sort((x, y) => Number(y.entrada_ms) - Number(x.entrada_ms)).map(f => Object.assign({}, f, { chapa: '', mini: mini(f) })); const n = fichas.map(f => f.id).indexOf(c.id);
+    let foto; try { foto = fotoB64_(c.foto_salida); } catch (e) { continue; } hechos++; const r = []; const seg = f => { const t = Date.now(); const x = f(); x.s = Math.round((Date.now() - t) / 100) / 10; return x; };
+    const a = seg(() => buscarElegir_(foto, fichas, 'salida', ref, CH)), b = seg(() => buscarElegir_(foto, fichas, 'salida', ref, GR)); const pa = (a.orden || []).indexOf(n) + 1, pb = (b.orden || []).indexOf(n) + 1; if (pa) T.eCh++; if (pb) T.eGr++;
+    r.push('elige chico ' + (a.error || (a.foto_ok ? pa || 'no' : 'foto mala')) + ' (' + a.s + ' s)', 'elige grande ' + (b.error || (b.foto_ok ? pb || 'no' : 'foto mala')) + ' (' + b.s + ' s)');
+    const base = pb || !pa ? b : a; [[GR, T.cGr, 'confirma grande '], [CH, T.cCh, 'confirma chico ']].forEach(m => { const x = seg(() => buscarConfirmar_(foto, (base.orden || []).map(i => fichas[i]), 'salida', ref, m[0])); const p = (x.candidatos || []).map(y => y.id).indexOf(c.id);
+      if (p === 0) m[1][0]++; if (p >= 0) m[1][1]++; const mal = (x.candidatos || []).some(y => y.id !== c.id && y.parecido === 'alto'); if (mal) m[1][2]++; r.push(m[2] + (x.error || (p >= 0 ? (p + 1) + ' ' + x.candidatos[p].parecido : 'no')) + (mal ? ' +OTRA ALTO' : '') + ' (' + x.s + ' s)'); });
+    console.log(c.id.slice(0, 12) + ' ' + c.salida_en.slice(5, 16) + ' · ' + r.join(' · '));
   }
-  console.log('RESULTADO: ' + casos.length + ' casos · primera: ' + primera + ' · entre las tres: ' + entre3 + ' · propuso otra con parecido alto: ' + errada + ' · con error: ' + fallos);
+  console.log('RESULTADO: ' + hechos + ' casos · preselección: chico ' + T.eCh + ', grande ' + T.eGr + ' · confirma grande: primera ' + T.cGr[0] + ', entre tres ' + T.cGr[1] + ', otra alto ' + T.cGr[2] + ' · confirma chico: primera ' + T.cCh[0] + ', entre tres ' + T.cCh[1] + ', otra alto ' + T.cCh[2]);
 }
 
 /* ---------- entrada ---------- */
