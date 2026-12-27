@@ -867,7 +867,7 @@ function revisionIA_(manual) {
     const x = iaTexto_(pregunta, IA_REV_ESQ_); res.revisados++;
     if (!x.o) { if (/ANTHROPIC_API_KEY/.test(x.error)) break; continue; }
     const o = x.o;
-    if (o.mismo && o.confianza === 'media') { const f = fotosIguales_(v, pr.r, pr.tipo === 'A'); if (f) { o.confianza = 'alta'; o.explicacion = txt_(o.explicacion, 110) + ' · Las fotos coinciden: ' + f; } } // con la duda, deciden las fotos
+    if (o.mismo && o.confianza === 'media' && (res.fotos = (res.fotos || 0) + 1) <= 2) { const f = fotosIguales_(v, pr.r, pr.tipo === 'A'); if (f) { o.confianza = 'alta'; o.explicacion = txt_(o.explicacion, 110) + ' · Las fotos coinciden: ' + f; } } // con la duda, deciden las fotos
     hechos[clave] = (o.mismo ? 'si' : 'no') + ':' + o.confianza; const expl = txt_(o.explicacion, 200);
     if (!o.mismo || o.confianza === 'baja') continue;
     const uIA = { id: 'ia', nombre: 'Revisión IA' };
