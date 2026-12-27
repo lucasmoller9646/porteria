@@ -26,7 +26,7 @@ VISTAS.adentro = {
     return '<div class="stack"><div class="cuenta" id="ad-cuenta">' + cuentaVivo() + '</div><div class="chips" id="ad-chips">' + chipsDest() + '</div>' +
       '<div class="row nw"><input type="search" data-i="ad-q" placeholder="Buscar chapa, nombre o cédula" aria-label="Buscar chapa, nombre o cédula" value="' + h(AF.q) + '"><select data-i="ad-motivo" aria-label="Motivo" style="flex:0 1 150px"><option value="">Todo motivo</option>' + motivos.map(m => '<option' + (AF.motivo === m ? ' selected' : '') + '>' + h(m) + '</option>').join('') + '</select></div>' +
       '<div class="chips"><button type="button" class="chip sm' + (!AF.salidos ? ' on' : '') + '" aria-pressed="' + !AF.salidos + '" data-a="ad-salidos" data-v="0">Adentro ahora</button><button type="button" class="chip sm' + (AF.salidos ? ' on' : '') + '" aria-pressed="' + AF.salidos + '" data-a="ad-salidos" data-v="1">Salieron (últimas 24 h)</button></div>' +
-      '<div id="ad-lista" class="stack tight">' + listaVivo() + '</div><p class="small muted center" id="ad-pie">' + pieSync() + ' · <button type="button" class="linkbtn" data-a="ad-refrescar">Actualizar</button></p></div>';
+      (esAdmin() ? '<button type="button" class="btn" data-a="ir-bajas">Dar de baja varios sin salida</button>' : '') + '<div id="ad-lista" class="stack tight">' + listaVivo() + '</div><p class="small muted center" id="ad-pie">' + pieSync() + ' · <button type="button" class="linkbtn" data-a="ad-refrescar">Actualizar</button></p></div>';
   },
   alCambiar: () => { const c = $('#ad-cuenta'); if (!c) return; c.innerHTML = cuentaVivo(); $('#ad-chips').innerHTML = chipsDest(); $('#ad-lista').innerHTML = listaVivo(); const p = $('#ad-pie'); if (p) p.firstChild.textContent = pieSync() + ' · '; }
 };
@@ -45,7 +45,7 @@ VISTAS.detalle = {
     if (!m) return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><div class="card" id="det-carga"><span class="spin"></span> Buscando el registro…</div></div>';
     const av = m.estado === 'adentro' ? avisosDe(m) : []; const al = String(m.alertas || '').split(',').filter(Boolean);
     return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button>' + cabeceraMov(m) +
-      (m.estado === 'adentro' ? relojMov(m) : '<div class="card ' + (m.estado === 'anulado' ? 'bad' : 'flat') + ' center"><b>' + (m.estado === 'anulado' ? 'Registro anulado' : m.entrada_ms && m.salida_ms ? 'Estuvo ' + fmtMin((m.salida_ms - m.entrada_ms) / 60000) + ' adentro' : 'Salida sin entrada registrada') + '</b></div>') +
+      (m.estado === 'adentro' ? relojMov(m) : '<div class="card ' + (m.estado === 'anulado' ? 'bad' : 'flat') + ' center"><b>' + (m.estado === 'anulado' ? 'Registro anulado' : al.indexOf('cerrado_admin') >= 0 ? 'Dado de baja por administración: la salida no se registró' : m.entrada_ms && m.salida_ms ? 'Estuvo ' + fmtMin((m.salida_ms - m.entrada_ms) / 60000) + ' adentro' : 'Salida sin entrada registrada') + '</b></div>') +
       (al.length ? '<div class="chips">' + al.map(x => '<span class="tag ' + (x === 'sin_documento' || x === 'entrada_repetida' || x === 'foto_dudosa' || x === 'revisar_ia' || x === 'cerrado_ia' ? 'warn' : 'bad') + '">' + h(ALERTA_TXT[x] || x) + '</span>').join('') + '</div>' : '') +
       (av.length ? '<div class="card bad stack tight">' + av.map(x => '<div class="aviso">' + x + '</div>').join('') + '</div>' : '') + fichaMov(m, true) +
       (m._pend ? '<div class="card warn">Este registro todavía no se pudo enviar al servidor.</div>' : '') +
@@ -88,6 +88,55 @@ ACC['corregir-chapa'] = el => {
 };
 ACC['adm-anular'] = el => pedirMotivo('Anular el registro', 'El registro deja de contar, pero queda guardado con quién lo anuló y por qué.', 'Anular', async t => { const r = await pedir({ accion: 'anular', id: el.dataset.id, motivo: t }); delete DET[el.dataset.id]; aplicarEstado(r); toast('Registro anulado'); volver(); });
 ACC['adm-cerrar'] = el => pedirMotivo('Cerrar sin salida', 'Para un vehículo que ya salió y al que no se le registró la salida. Queda marcado como cerrado por administración.', 'Cerrar', async t => { const r = await pedir({ accion: 'cerrar', id: el.dataset.id, motivo: t }); aplicarEstado(r); toast('Registro cerrado'); pintar(true); });
+
+/* ================= baja de varios sin salida (administrador) =================
+   Vehículos que ya salieron y quedaron figurando adentro. El administrador elige cuáles por los días que pasaron desde la entrada,
+   desmarca los que sigan adentro de verdad y los cierra juntos: quedan en el historial como «Cerrado por administración». */
+const BJ = { modo: 'mas', dias: 3, sinChapa: false, fuera: {}, motivo: 'Salió sin que se registrara la salida', andando: false, hechos: 0, total: 0 };
+function bajasLista() {
+  const corte = ahora() - Math.max(0, Number(BJ.dias) || 0) * 86400000;
+  return adentro().filter(m => !m._pend && m.periodico !== 'si' && m.entrada_ms && (BJ.modo === 'mas' ? m.entrada_ms <= corte : m.entrada_ms >= corte) && (!BJ.sinChapa || !m.chapa)).sort((a, b) => a.entrada_ms - b.entrada_ms);
+}
+const bajasMarcadas = () => bajasLista().filter(m => !BJ.fuera[m.id]);
+const bajasFila = m => '<label class="item baja"><input type="checkbox" data-i="bj-uno" data-id="' + h(m.id) + '"' + (BJ.fuera[m.id] ? '' : ' checked') + '><span class="gr"><b>' + h(m.chapa ? fmtChapa(m.chapa) : (TIPO[m.tipo] || TIPO.otro)[0] + ' sin chapa') + (m.conductor_nombre ? ' · ' + h(m.conductor_nombre) : '') + '</b><span>' + fmtFechaHora(m.entrada_ms) + ' · ' + h(m.destino || '') + (m.descripcion ? ' · ' + h(m.descripcion) : '') + '</span></span><span class="small muted">' + fmtDur(ahora() - m.entrada_ms) + '</span></label>';
+function bajasCuerpo() { const l = bajasLista(); return l.length ? '<div class="card lista">' + l.map(bajasFila).join('') + '</div>' : '<div class="card center muted">No hay nadie adentro con ese filtro.</div>'; }
+function bajasBoton() { const n = bajasMarcadas().length; return BJ.andando ? 'Dando de baja… ' + BJ.hechos + ' de ' + BJ.total : n ? 'Dar de baja ' + n + (n === 1 ? ' vehículo' : ' vehículos') : 'Nadie marcado'; }
+function bajasPintar(soloBoton) { if (!soloBoton) { const c = $('#bj-lista'); if (c) c.innerHTML = bajasCuerpo(); } const b = $('#bj-ok'); if (b) { b.textContent = bajasBoton(); b.disabled = BJ.andando || !bajasMarcadas().length; } }
+VISTAS.bajas = {
+  html: () => !esAdmin() ? '<div class="card">Solo para el administrador.</div>' : '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Dar de baja sin salida</h2>' +
+    '<p class="hint">Para vehículos que ya salieron y figuran adentro porque no se registró la salida. No se borra nada: quedan en el historial como cerrados por administración. Los periódicos no aparecen.</p>' +
+    '<div class="card stack tight"><div class="chips">' + [['mas', 'Entraron hace más de'], ['ult', 'Entraron en los últimos']].map(x => '<button type="button" class="chip sm' + (BJ.modo === x[0] ? ' on' : '') + '" aria-pressed="' + (BJ.modo === x[0]) + '" data-a="bj-modo" data-v="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>' +
+    '<label class="f"><span>Días</span><input type="number" inputmode="numeric" min="0" max="365" step="1" data-i="bj-dias" value="' + h(BJ.dias) + '"></label>' +
+    '<label class="chk"><input type="checkbox" data-i="bj-sc"' + (BJ.sinChapa ? ' checked' : '') + '> Solo los que no tienen chapa anotada</label></div>' +
+    '<p class="small muted">Desmarque los que sigan adentro de verdad. <button type="button" class="linkbtn" data-a="bj-todos" data-v="1">Marcar todos</button> · <button type="button" class="linkbtn" data-a="bj-todos" data-v="0">Desmarcar todos</button></p><div id="bj-lista">' + bajasCuerpo() + '</div>' +
+    '<label class="f"><span>Motivo</span><input type="text" maxlength="180" data-i="bj-motivo" value="' + h(BJ.motivo) + '"></label>' +
+    '<button type="button" class="btn primary big" id="bj-ok" data-a="bj-ok"' + (bajasMarcadas().length && !BJ.andando ? '' : ' disabled') + '>' + bajasBoton() + '</button></div>',
+  alCambiar: () => { if (!BJ.andando) bajasPintar(); }
+};
+ACC['ir-bajas'] = () => { BJ.fuera = {}; ir('bajas'); };
+ACC['bj-modo'] = el => { if (BJ.andando) return; BJ.modo = el.dataset.v; pintar(true); };
+ACC['bj-todos'] = el => { if (BJ.andando) return; bajasLista().forEach(m => { if (el.dataset.v === '1') delete BJ.fuera[m.id]; else BJ.fuera[m.id] = 1; }); bajasPintar(); };
+INP['bj-dias'] = el => { BJ.dias = el.value === '' ? 0 : Math.max(0, Math.min(365, Math.floor(Number(el.value) || 0))); bajasPintar(); };
+INP['bj-sc'] = el => { BJ.sinChapa = el.checked; bajasPintar(); };
+INP['bj-uno'] = el => { if (el.checked) delete BJ.fuera[el.dataset.id]; else BJ.fuera[el.dataset.id] = 1; bajasPintar(true); };
+INP['bj-motivo'] = el => { BJ.motivo = el.value; };
+ACC['bj-ok'] = async () => {
+  if (BJ.andando) return; const motivo = String(BJ.motivo || '').trim(); if (motivo.length < 5) return toast('Escriba el motivo (al menos unas palabras)');
+  if (!navigator.onLine) return toast('Sin señal: para dar de baja hace falta conexión');
+  const ids = bajasMarcadas().map(m => m.id); if (!ids.length) return;
+  if (!(await confirmar('¿Dar de baja ' + ids.length + (ids.length === 1 ? ' vehículo' : ' vehículos') + ' sin registrar la salida? Dejan de figurar adentro y no se puede deshacer.', 'Dar de baja'))) return;
+  if (!(await identidad('Dar de baja sin salida'))) return toast('No se confirmó: no se guardó nada');
+  BJ.andando = true; BJ.hechos = 0; BJ.total = ids.length; bajasPintar(true); let fallo = '', cerrados = 0;
+  const lote = verMin(D.sv, '1.21.0'), n = lote ? 20 : 1; // con un servidor anterior se cierran de a uno
+  for (let i = 0; i < ids.length && !fallo; i += n) {
+    const t = ids.slice(i, i + n);
+    try { const r = await pedir(lote ? { accion: 'cerrar_lote', ids: t, motivo: motivo } : { accion: 'cerrar', id: t[0], motivo: motivo }, { timeout: 120000, confirmado: true }); cerrados += lote ? r.cerrados : 1; aplicarEstado(r); }
+    catch (e) { if (!/ya no figura adentro/.test(e.message)) fallo = e.message; }
+    if (!fallo) BJ.hechos = Math.min(ids.length, i + n); bajasPintar(true);
+  }
+  BJ.andando = false; if (fallo) await sincronizar(true); bajasPintar();
+  toast(cerrados + (cerrados === 1 ? ' vehículo dado de baja' : ' vehículos dados de baja') + (fallo ? '. Se cortó: ' + fallo + '. Toque de nuevo para seguir con los que faltan.' : ''), 7000);
+};
 
 /* ================= historial ================= */
 const HF = { desde: '', hasta: '', destino: '', alerta: '', porton: '', periodico: 'no', q: '', filas: null, total: 0, mas: false, cargando: false, error: '' };

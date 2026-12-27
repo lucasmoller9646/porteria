@@ -140,17 +140,28 @@ function irEntrada(c, opc) {
 /* ---------- sin chapa: primero si entra o sale, después qué es ---------- */
 const TIPOS_SIN = [['a_pie', 'A pie', '🚶'], ['bicicleta', 'Bicicleta', '🚲'], ['moto', 'Moto', '🏍️'], ['maquinaria', 'Máquina agrícola', '🚜'], ['otro', 'Otro vehículo', '❔']];
 const tiposSin = () => '<div class="tipos2">' + TIPOS_SIN.map(t => '<button type="button" class="btn" data-a="sc-tipo" data-v="' + t[0] + '"><span class="e" aria-hidden="true">' + t[2] + '</span>' + t[1] + '</button>').join('') + '</div>';
+/* Quien sale sin chapa se reconoce por la foto: grilla de fotos grandes, primero los que entraron hoy; los de más de un día van plegados (casi siempre ya salieron). */
+const SCQ = { q: '', viejos: false };
+const fotoSin = m => { const t = TIPO[m.tipo] || TIPO.otro; return '<button type="button" class="fsin" data-a="abrir-salida" data-id="' + h(m.id) + '"><span class="ph"' + (m.mini ? ' style="background-image:url(' + h(m.mini) + ')"' : m.foto_mini ? ' data-foto="' + h(m.foto_mini) + '"' : '') + '>' + (m.mini ? '' : t.ico) + '</span><b>' + h(m.conductor_nombre || t.txt) + '</b><span>' + (ahora() - m.entrada_ms > 86400000 ? fmtFechaHora(m.entrada_ms) : fmtHora(m.entrada_ms)) + '</span></button>'; };
+function grillaSin() {
+  const q = SCQ.q.trim().toUpperCase(); const l = adentro().filter(m => !m.chapa && (!q || (String(m.conductor_nombre || '') + ' ' + String(m.descripcion || '') + ' ' + (TIPO[m.tipo] || TIPO.otro).txt + ' ' + String(m.conductor_ci || '')).toUpperCase().indexOf(q) >= 0)).sort((x, y) => y.entrada_ms - x.entrada_ms);
+  const hoy = l.filter(m => ahora() - m.entrada_ms <= 86400000), viejos = l.filter(m => ahora() - m.entrada_ms > 86400000);
+  if (!l.length) return '<div class="card">' + (q ? 'Nadie coincide con esa búsqueda.' : 'No hay nadie adentro registrado sin chapa.') + '</div>';
+  return (hoy.length ? '<div class="gsin">' + hoy.map(fotoSin).join('') + '</div>' : '<div class="card">Nadie entró sin chapa en las últimas 24 horas.</div>') +
+    (viejos.length ? (SCQ.viejos || q ? '<p class="lbl">Entraron hace más de un día</p><div class="gsin">' + viejos.map(fotoSin).join('') + '</div>' : '<button type="button" class="btn" data-a="sc-viejos">Ver ' + viejos.length + ' que ' + (viejos.length === 1 ? 'entró' : 'entraron') + ' hace más de un día</button>') : '');
+}
 VISTAS.sinchapa = {
   html: a => {
     if (!a.sentido) return '<div class="stack loose"><h2>Sin chapa · ' + h(porton()) + '</h2><p class="lbl">¿Entra o sale?</p><button type="button" class="btn primary enorme" data-a="sc-sentido" data-v="entrada">ENTRA</button><button type="button" class="btn enorme" data-a="sc-sentido" data-v="salida">SALE</button></div>';
     if (a.sentido === 'entrada') return '<div class="stack loose"><h2>Entra sin chapa</h2><p class="lbl">¿Qué es?</p>' + tiposSin() + '</div>';
-    const l = adentro().filter(m => !m.chapa).sort((x, y) => y.entrada_ms - x.entrada_ms);
-    return '<div class="stack"><h2>Sale sin chapa</h2>' + (l.length ? '<p class="lbl">Está adentro: toque a quien está saliendo</p>' + l.map(m => tarjetaMov(m, { accion: 'abrir-salida' })).join('') : '<div class="card">No hay nadie adentro registrado sin chapa.</div>') +
-      '<p class="lbl" style="margin-top:8px">No está en la lista: ¿qué es?</p>' + tiposSin() + '</div>';
+    return '<div class="stack"><h2>Sale sin chapa</h2><p class="lbl">Toque la foto de quien está saliendo</p><input type="search" data-i="sc-q" placeholder="Buscar por nombre o color de la moto" aria-label="Buscar por nombre o color de la moto" value="' + h(SCQ.q) + '"><div id="sc-lista" class="stack">' + grillaSin() + '</div>' +
+      '<p class="lbl" style="margin-top:8px">No lo encuentra: registre la salida igual. ¿Qué es?</p>' + tiposSin() + '</div>';
   },
-  alCambiar: a => { if (a.sentido === 'salida') pintar(true); }
+  alCambiar: a => { const c = $('#sc-lista'); if (a.sentido === 'salida' && c) c.innerHTML = grillaSin(); }
 };
-ACC['sc-sentido'] = el => ir('sinchapa', { sentido: el.dataset.v });
+INP['sc-q'] = el => { SCQ.q = el.value; $('#sc-lista').innerHTML = grillaSin(); cargarFotos(); };
+ACC['sc-viejos'] = () => { SCQ.viejos = true; $('#sc-lista').innerHTML = grillaSin(); cargarFotos(); };
+ACC['sc-sentido'] = el => { SCQ.q = ''; SCQ.viejos = false; ir('sinchapa', { sentido: el.dataset.v }); };
 ACC['sc-tipo'] = el => { const a = vistaActual().args; if (a.sentido === 'entrada') ir('entrada', { sinChapa: true, tipo: el.dataset.v }); else ir('salidasin', { tipo: el.dataset.v }); };
 
 /* ---------- periódico ---------- */

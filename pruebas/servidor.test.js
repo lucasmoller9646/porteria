@@ -226,6 +226,17 @@ assert.strictEqual(E.post({ accion: 'historial', token: VY }).total, total - 1);
 r = E.post({ accion: 'cerrar', token: ADMIN, id: m10.id, motivo: 'salió con el portón abierto' }); v = r.vivo.filter(x => x.id === m10.id)[0]; assert(v.estado === 'salio' && /Cerrado por administración/.test(v.salida_obs) && /cerrado_admin/.test(v.alertas)); assert(!E.post({ accion: 'cerrar', token: P1, id: m9.id, motivo: 'x' }).ok);
 r = E.post({ accion: 'anular', token: ADMIN, id: m1.id, motivo: 'prueba de un registro ya cerrado' }); assert(r.ok); assert.strictEqual(E.tabla('movimientos_' + anio).filter(x => x.id === m1.id)[0].anulado_por, 'Lucas');
 paso('administración: anular y cerrar sin salida, con motivo obligatorio');
+{ // baja de varios (1.21.0)
+  const ab = () => E.tabla('vivo').filter(x => x.estado === 'adentro'); const antes = ab(); assert(antes.length >= 2, 'hacen falta abiertos'); const dos = antes.slice(0, 2).map(x => x.id), resto = antes.slice(2).map(x => x.id).sort();
+  const foto = E.tabla('vivo').map(x => Object.assign({}, x));
+  assert(!E.post({ accion: 'cerrar_lote', token: P1, ids: dos, motivo: 'xxxxx' }).ok); assert(!E.post({ accion: 'cerrar_lote', token: VY, ids: dos, motivo: 'xxxxx' }).ok); assert(/por qué/.test(E.post({ accion: 'cerrar_lote', token: ADMIN, ids: dos }).error)); assert(!E.post({ accion: 'cerrar_lote', token: ADMIN, ids: [], motivo: 'xxxxx' }).ok);
+  assert(!E.post({ accion: 'cerrar_lote', token: ADMIN, ids: Array.from({ length: 26 }, (_, i) => 'mzzzzzzzz' + i), motivo: 'xxxxx' }).ok); assert.strictEqual(ab().length, antes.length, 'nada cambió con los rechazos');
+  const r2 = E.post({ accion: 'cerrar_lote', token: ADMIN, ids: dos.concat([dos[0], 'mnoexiste00']), motivo: 'salieron sin registro' }); assert(r2.ok && r2.cerrados === 2 && r2.omitidos === 1, JSON.stringify([r2.cerrados, r2.omitidos]));
+  dos.forEach(id => { const viv = E.tabla('vivo').filter(x => x.id === id)[0], his = E.tabla('movimientos_' + anio).filter(x => x.id === id)[0]; [viv, his].forEach(x => assert(x.estado === 'salio' && /cerrado_admin/.test(x.alertas) && /salieron sin registro/.test(x.salida_obs) && x.minutos === '' && x.salida_por === 'Lucas')); });
+  assert.deepStrictEqual(ab().map(x => x.id).sort(), resto, 'los demás siguen adentro'); assert.strictEqual(E.post({ accion: 'cerrar_lote', token: ADMIN, ids: dos, motivo: 'otra vez' }).cerrados, 0, 'repetir no cambia nada');
+  E.__baja = foto;
+}
+paso('administración: baja de varios sin salida; solo el administrador, con motivo y sin tocar a los demás');
 
 /* base viva: lo que salió hace más de 24 h deja de mandarse; el historial lo conserva */
 E.avanzar(25 * 3600000); E.ejecutar('mantenimientoDiario'); const vivoD = E.tabla('vivo'); assert(vivoD.length > 0 && vivoD.every(x => x.estado === 'adentro'), 'solo quedan los que siguen adentro'); assert.strictEqual(E.tabla('movimientos_' + anio).length, total);

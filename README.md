@@ -6,6 +6,13 @@ Sigue la misma receta de los otros apps de campo (Registro de manejo, Orden de c
 
 - **Versión**: app 1.4.0 · servidor 1.3.0 (Apps Script) · servidor 2.0.0 (Supabase, dentro del Ypoti Campo)
 
+## Novedades 1.21.0 · Baja de varios sin salida (27/12/2026)
+
+- El administrador tiene en «Adentro» el botón **Dar de baja varios sin salida**: elige por días desde la entrada («hace más de» o «en los últimos» X días), opcionalmente solo los sin chapa, desmarca los que sigan adentro, escribe el motivo y los cierra juntos. Quedan en el historial como «Cerrado por administración»; los periódicos no aparecen.
+- «Sale sin chapa»: en lugar de la lista con fotos chicas, una grilla de fotos grandes con los que entraron en las últimas 24 h; los más viejos quedan plegados. Se puede buscar por nombre o por el color de la moto.
+- Servidor 1.21.0: acción `cerrar_lote` (solo administrador, hasta 25 por tanda). Con un servidor anterior el app cierra de a uno.
+- Una baja de administración ya no anota minutos de estadía: la hora real de salida no se sabe.
+
 ## Novedades 1.20.0 · Servidor en Supabase (18/12/2026)
 
 - El app manda cada pedido a la función `porteria-puente` del Supabase (`https://qrzziubrtdvlblukdtff.supabase.co/functions/v1/porteria-puente`), que hoy lo reenvía al mismo Apps Script (1.19) y anota cada pedido (acción, portero, tiempo, error). `config.json` apunta allí, y los teléfonos lo toman solos.

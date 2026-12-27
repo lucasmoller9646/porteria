@@ -237,3 +237,10 @@ dl.datos .marca-e{--m:26px;margin-right:6px}
 .placa.xl + .bandera{font-size:22px;margin-left:8px}
 .bandera.mal{color:var(--bad);font-weight:800;font-family:var(--font-display)}
 .hint.pais{margin:2px 0 0}
+/* baja de varios sin salida */
+.item.baja{cursor:pointer;min-height:52px} .item.baja input,.chk input{width:22px;height:22px;flex:0 0 22px;margin:0;accent-color:var(--brand,#2E7D4F)}
+.chk{display:flex;align-items:center;gap:10px;min-height:44px}
+.gsin{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px} @media (min-width:640px){.gsin{grid-template-columns:repeat(5,minmax(0,1fr))}}
+.fsin{display:flex;flex-direction:column;gap:2px;padding:0 0 7px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font:inherit;text-align:center;overflow:hidden;cursor:pointer;min-width:0}
+.fsin .ph{width:100%;aspect-ratio:1;background:var(--surface-2) center/cover no-repeat;display:flex;align-items:center;justify-content:center;font-size:34px;margin-bottom:3px}
+.fsin b{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 5px} .fsin > span:last-child{font-size:12.5px;color:var(--ink-3)}

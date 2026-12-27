@@ -42,7 +42,7 @@
  * Actualización: pegar el archivo nuevo, guardar, ejecutar "instalar" (agrega hojas y columnas nuevas sin tocar los
  *   datos) y Implementar › Administrar implementaciones › lápiz › Versión "Nueva versión" › Implementar.
  */
-const VERSION = '1.19.0';
+const VERSION = '1.21.0';
 const CONFIG = {
   FOLDER_ID: '',           // vacío = se crea sola la carpeta CARPETA_NOMBRE en "Mi unidad" (el id queda en Propiedades)
   CARPETA_NOMBRE: 'Portería Arroyito-Azotey (base de datos)',
@@ -128,6 +128,7 @@ function despachar_(b) {
     case 'panel': return panel_(u, b);
     case 'anular': return anular_(u, b);
     case 'cerrar': return cerrar_(u, b);
+    case 'cerrar_lote': return cerrarLote_(u, b);
     case 'revision_ia': return revisionIAAhora_(u, b);
     case 'usuarios_lista': return usuariosLista_(u);
     case 'usuario_guardar': return usuarioGuardar_(u, b);
@@ -854,13 +855,28 @@ function anular_(u, b) {
     return estado_(u, b, true);
   });
 }
+/** Da de baja una visita abierta que ya salió sin que se registrara. La hora real de salida no se sabe: 'minutos' queda vacío para no ensuciar los promedios. */
+function bajaMov_(u, v, motivo, ms) {
+  v.estado = 'salio'; v.salida_en = iso_(ms); v.salida_ms = String(ms); v.salida_porton = ''; v.salida_por = u.nombre; v.salida_por_id = u.id; v.salida_obs = 'Cerrado por administración: ' + motivo; v.minutos = ''; v.mini = ''; agregarAlerta_(v, 'cerrado_admin'); guardarMov_(v);
+}
 function cerrar_(u, b) {
   exigirAdmin_(u); const motivo = txt_(b.motivo, 200); exigir_(motivo, 'Escriba por qué se cierra sin salida');
   return conCandado_(() => {
     const v = vivoPorId_(String(b.id || '')); exigir_(v && v.estado === 'adentro', 'Ese registro ya no figura adentro');
-    const ms = Date.now(); v.estado = 'salio'; v.salida_en = iso_(ms); v.salida_ms = String(ms); v.salida_por = u.nombre; v.salida_por_id = u.id; v.salida_obs = 'Cerrado por administración: ' + motivo; v.minutos = String(Math.round((ms - Number(v.entrada_ms)) / 60000)); v.mini = ''; agregarAlerta_(v, 'cerrado_admin'); guardarMov_(v);
+    bajaMov_(u, v, motivo, Date.now());
     subirRev_(); proxPaso_(); log_(u, 'cerrar', v.id, motivo, b.appv);
     return estado_(u, b, true);
+  });
+}
+/** Baja de varios a la vez (v1.21.0). El app manda la lista que el administrador vio y dejó marcada, de a tandas: el candado se suelta entre una y otra y los porteros siguen registrando. */
+function cerrarLote_(u, b) {
+  exigirAdmin_(u); const motivo = txt_(b.motivo, 200); exigir_(motivo, 'Escriba por qué se cierran sin salida');
+  const ids = (Array.isArray(b.ids) ? b.ids : []).map(String).filter((x, i, l) => idValido_(x) && l.indexOf(x) === i); exigir_(ids.length, 'No hay registros marcados'); exigir_(ids.length <= 25, 'Son demasiados para una sola tanda');
+  return conCandado_(() => {
+    const ms = Date.now(); let cerrados = 0;
+    ids.forEach(id => { const v = vivoPorId_(id); if (!v || v.estado !== 'adentro') return; bajaMov_(u, v, motivo, ms); log_(u, 'cerrar', id, motivo + ' (varios)', b.appv); cerrados++; });
+    if (cerrados) { subirRev_(); proxPaso_(); }
+    return Object.assign(estado_(u, b, true), { cerrados: cerrados, omitidos: ids.length - cerrados });
   });
 }
 function usuariosLista_(u) {
