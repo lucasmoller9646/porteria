@@ -269,6 +269,7 @@ const GUIAS = {
   doc: { txt: 'La cédula entera dentro del marco, sin reflejos', svg: '<svg viewBox="0 0 300 240" aria-hidden="true"><g ' + TRAZO + '><rect x="22" y="38" width="256" height="162" rx="12"/><rect x="40" y="68" width="62" height="78" rx="5"/><path d="M122 80 H250 M122 104 H250 M122 128 H210"/></g></svg>' },
   chapa: { txt: 'De cerca: la chapa entera dentro del marco, que se lean las letras y los números', svg: '<svg viewBox="0 0 300 240" aria-hidden="true"><g ' + TRAZO + '><rect x="28" y="72" width="244" height="96" rx="10"/><path d="M28 96 H272"/><path d="M60 136 H240"/></g></svg>' },
   rostro: { txt: 'La cara de frente, sin gorra ni lentes oscuros', svg: '<svg viewBox="0 0 300 240" aria-hidden="true"><g ' + TRAZO + '><ellipse cx="150" cy="104" rx="58" ry="74"/><path d="M58 236 Q66 180 150 178 Q234 180 242 236"/></g></svg>' },
+  moto: { txt: 'De frente y un poco de costado: que se vean el faro, el guardabarros y el tanque', svg: '<svg viewBox="0 0 300 240" aria-hidden="true"><g ' + TRAZO + '><circle cx="78" cy="176" r="40"/><circle cx="228" cy="176" r="40"/><path d="M78 176 L112 92 M96 82 L130 74 M112 100 Q150 78 178 104 L228 112 M178 104 L150 170 L78 176 M150 170 L228 176"/><circle cx="98" cy="104" r="12"/></g></svg>' },
   libre: { txt: 'Que se vea entero, con las personas', svg: '<svg viewBox="0 0 300 240" aria-hidden="true"><g ' + TRAZO + ' stroke-dasharray="none"><path d="M24 62 V24 H62 M238 24 H276 V62 M276 178 V216 H238 M62 216 H24 V178"/></g></svg>' }
 };
 let camCerrar = null;

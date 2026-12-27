@@ -451,6 +451,51 @@ paso('salida sin entrada sin chapa: basta el nombre o la cédula de quien sale')
 }
 paso('foto de la chapa: se guarda, pasa al índice y el panel la entrega (o la última de esa chapa)');
 
+/* búsqueda con foto de quien sale sin chapa (v1.22.0) */
+{
+  const fPrev = E.fetch; const cl = E.props.ANTHROPIC_API_KEY; const llam = []; let r1 = {}, r2 = {}; const movs = () => E.tabla('movimientos_' + new Date(E.reloj.ahora()).getFullYear());
+  const fotoDist = t => 'data:image/jpeg;base64,' + Buffer.from(('foto ' + t + ' ').repeat(20)).toString('base64');
+  const entra = (d, x) => { const m = mov(Object.assign({ tipo: 'moto', chapa: '', sin_chapa: true, descripcion: d, motivo: 'Trabajo', otras_personas: 0, conductor_ci: '', conductor_nombre: '', sin_documento: true, carga: 'no', carga_detalle: '' }, x)); const q = E.post({ accion: 'entrada', token: P2, mov: m, fotos: { vehiculo: fotoDist(d) } }); assert(q.ok, q.error); E.avanzar(1000); return m; };
+  const a1 = entra('moto roja con calcomanía de Sonic'), a2 = entra('moto azul Star'), a3 = entra('moto roja con baúl'); const a4 = entra('Honda negra', { chapa: '272 ABGR', sin_chapa: false }); const auto = entra('auto gris', { tipo: 'auto', chapa: 'AUT 001', sin_chapa: false });
+  E.props.ANTHROPIC_API_KEY = 'sk-prueba';
+  E.fetch = (url, o, reg) => { if (!/anthropic/.test(url)) return fPrev(url, o, reg); llam.push(reg.cuerpo); const t = reg.cuerpo.messages[0].content[1].text; let j = /BUSCAR SIN CHAPA/.test(t) ? r1 : r2; if (typeof j === 'function') j = j(reg.cuerpo.messages[0].content); return j.code ? j : { code: 200, body: { content: [{ type: 'text', text: JSON.stringify(j) }] } }; };
+  const p1 = (ids) => ({ foto_ok: true, problema: '', tipo: 'moto', chapa: '', parecidas: ids || [] });
+  const uno = tk => E.post({ accion: 'buscar_sin_chapa', paso: 1, token: tk || P2, sal_id: id('s'), imagen: JPG }); const dos = (f, ids) => E.post({ accion: 'buscar_sin_chapa', paso: 2, token: P2, sal_id: id('s'), foto: f, ids });
+  r1 = p1(); r = uno(); assert(r.ok && r.ia && r.parecidas.length === 0 && r.foto && llam.length === 1);
+  const fch = llam[0].messages[0].content.filter(c => c.type === 'text' && /^Ficha/.test(c.text)).map(c => c.text); assert(!fch.some(t => /auto gris/.test(t)), 'un auto con chapa no se compara'); assert(fch.some(t => /chapa 272ABGR/.test(t)), 'una moto con chapa sí'); assert(/moto roja con baúl/.test(fch[0]), 'primero la más reciente sin chapa: ' + fch[0]);
+  const num = d => 1 + fch.findIndex(t => t.indexOf(d) >= 0); assert.strictEqual(llam[0].model, 'claude-haiku-5-5');
+  r1 = p1([num('Star'), num('Sonic'), 999, num('Sonic'), 0]); r = uno(); assert.deepStrictEqual(r.parecidas, [a2.id, a1.id], 'sin repetidas ni inventadas'); const foto = r.foto;
+  llam.length = 0; r2 = { candidatas: [{ n: 2, parecido: 'alto', coincide: 'dibujo de Sonic en el guardabarros' }, { n: 5, parecido: 'alto', coincide: 'inventada' }] }; r = dos(foto, [a2.id, a1.id, 'mnoexiste00001']);
+  assert.strictEqual(llam[0].model, 'claude-sonnet-5-6'); assert.strictEqual(llam[0].messages[0].content.filter(c => c.type === 'image').length, 3, 'la de salida y dos finalistas'); assert.deepStrictEqual(r.candidatos, [{ id: a1.id, parecido: 'alto', coincide: 'dibujo de Sonic en el guardabarros' }], JSON.stringify(r.candidatos));
+  assert(!dos('x', [a1.id]).ok, 'foto inválida'); assert(!E.post({ accion: 'buscar_sin_chapa', paso: 2, token: VY, sal_id: id('s'), foto, ids: [a1.id] }).ok);
+  r1 = Object.assign(p1(), { chapa: '272-ABGR' }); r = uno(); assert.deepStrictEqual(r.parecidas, [a4.id], 'si se lee la chapa, esa va primero');
+  r1 = Object.assign(p1([1]), { foto_ok: false, problema: 'muy oscura' }); r = uno(); assert(r.foto_ok === false && r.problema === 'muy oscura' && !r.parecidas.length);
+  r1 = { code: 401, body: { error: { message: 'invalid x-api-key' } } }; r = uno(); assert(r.ok && !r.ia && r.foto && /401/.test(r.ia_error), 'si la IA falla, la foto igual queda');
+  assert(!uno(VY).ok && !uno(ADMIN).ok, 'solo el portero'); delete E.props.ANTHROPIC_API_KEY; r = uno(); assert(r.ok && !r.ia && r.foto); E.props.ANTHROPIC_API_KEY = 'sk-prueba';
+  assert(E.tabla('vivo').filter(x => x.id === a1.id)[0].estado === 'adentro', 'buscar no cierra nada');
+  r = E.post({ accion: 'salida', token: P2, sal_id: id('s'), id: a1.id, chapa: '', personas_salida: 1, porton: 'Azotey', foto_salida: foto, busqueda_ia: 'alto', hora_tel_ms: E.reloj.ahora() }); assert(r.ok, r.error); assert(movs().some(x => x.id === a1.id && x.estado === 'salio' && x.foto_salida)); assert(E.tabla('log').some(l => l.ref === a1.id && /encontrado con la IA \(alto\)/.test(l.detalle)));
+  paso('búsqueda con foto de quien sale sin chapa: parecidas enseguida, confirmación aparte; solo sugiere y no cierra nada');
+
+  /* revisión de cada hora por las fotos: une la salida suelta y cierra la que volvió a entrar */
+  E.avanzar(13 * 3600000); const suelta = (d) => { const s = id('s'); const q = E.post({ accion: 'salida', token: P2, sal_id: s, sin_entrada: true, tipo: 'moto', chapa: '', personas_salida: 1, salida_obs: 'Sin chapa', porton: 'Arroyito', fotos: { salida: fotoDist(d) }, hora_tel_ms: E.reloj.ahora() }); assert(q.ok && q.sin_entrada, q.error); E.avanzar(1000); return s; };
+  const s2 = suelta('salida azul'), s9 = suelta('salida desconocida'); const b3 = entra('moto roja con baúl otra vez'); const otros = E.tabla('vivo').filter(x => x.estado === 'adentro').length;
+  const quien = c => c[0].source ? Buffer.from(c[0].source.data, 'base64').toString() : ''; const nFicha = (c, d) => { const t = c.filter(x => x.type === 'text' && /^Ficha/.test(x.text) && x.text.indexOf(d) >= 0)[0]; return t ? Number(/Ficha (\d+)/.exec(t.text)[1]) : 0; };
+  r1 = c => { const q = quien(c); const d = /salida azul/.test(q) ? 'azul Star' : /roja con baúl /.test(q) && !/otra vez/.test(q) ? 'otra vez' : ''; const k = d && nFicha(c, d); return p1(k ? [k] : []); };
+  r2 = c => ({ candidatas: [{ n: 1, parecido: 'alto', coincide: 'mismos adhesivos' }] });
+  E.logs.length = 0; E.ejecutar('verRevisionFotos'); assert(E.logs.some(l => /UNIR salida/.test(l)) && E.logs.some(l => /CERRAR /.test(l)), E.logs.join('\n')); assert.strictEqual(E.tabla('vivo').filter(x => x.estado === 'adentro').length, otros, 'la simulación no toca nada');
+  E.ejecutar('revisionIA'); assert.strictEqual(E.tabla('vivo').filter(x => x.id === a2.id)[0].estado, 'adentro', 'apagada de fábrica'); assert(E.post({ accion: 'param_guardar', token: ADMIN, clave: 'revision_fotos', valor: 'si' }).ok);
+  E.ejecutar('revisionIA'); let h2 = movs().filter(x => x.id === a2.id)[0]; assert(h2.estado === 'salio' && h2.foto_salida && /unida por la revisión de las fotos/.test(h2.salida_obs) && /mismos adhesivos/.test(h2.chapa_corregida), JSON.stringify([h2.estado, h2.salida_obs, h2.chapa_corregida]));
+  assert.strictEqual(movs().filter(x => x.id === s2)[0].estado, 'anulado', 'la salida suelta queda unida'); assert.strictEqual(movs().filter(x => x.id === s9)[0].estado, 'salio', 'la que no se parece a ninguna queda como estaba');
+  const h3 = movs().filter(x => x.id === a3.id)[0]; assert(h3.estado === 'salio' && /volvió a entrar/.test(h3.salida_obs) && /cerrado_ia/.test(h3.alertas)); assert.strictEqual(E.tabla('vivo').filter(x => x.id === b3.id)[0].estado, 'adentro');
+  llam.length = 0; E.ejecutar('revisionIA'); assert(!llam.some(l => quien(l.messages[0].content).indexOf('salida') >= 0), 'cada salida suelta se mira una sola vez');
+  /* con dos muy parecidas no decide */
+  const c1 = entra('gemela uno'), c2 = entra('gemela dos'); const s3 = suelta('salida gemela'); r1 = c => /gemela/.test(quien(c)) && /salida/.test(quien(c)) ? p1([nFicha(c, 'gemela uno'), nFicha(c, 'gemela dos')]) : p1(); r2 = () => ({ candidatas: [1, 2].map(n => ({ n, parecido: 'alto', coincide: 'x' })) }); E.ejecutar('revisionIA'); assert.strictEqual(movs().filter(x => x.id === s3)[0].estado, 'salio'); assert([c1, c2].every(m => E.tabla('vivo').filter(x => x.id === m.id)[0].estado === 'adentro'), 'si dos se parecen igual, no une ninguna');
+  E.logs.length = 0; E.ejecutar('unirParesRevisados'); assert(E.logs.some(l => /RESULTADO: 0 /.test(l)), 'los pares del 27/12 no existen acá: no toca nada');
+  r1 = p1([1, 2, 3]); r2 = { candidatas: [1, 2, 3].map(n => ({ n, parecido: 'medio', coincide: 'x' })) }; const ll = E.tabla('log').length; E.logs.length = 0; E.ejecutar('probarBusquedaSinChapa'); assert(E.logs.some(l => /RESULTADO: [1-9]\d* casos .*con error: 0/.test(l)), E.logs.join('\n')); assert.strictEqual(E.tabla('log').length, ll, 'la medición no escribe');
+  assert(E.post({ accion: 'param_guardar', token: ADMIN, clave: 'revision_fotos', valor: 'no' }).ok); if (cl) E.props.ANTHROPIC_API_KEY = cl; else delete E.props.ANTHROPIC_API_KEY; E.fetch = fPrev; [a4, auto, b3, c1, c2].forEach(m => E.post({ accion: 'anular', token: ADMIN, id: m.id, motivo: 'prueba' }));
+}
+paso('revisión por las fotos: une la salida suelta con su entrada, cierra la que volvió a entrar, no decide entre dos iguales');
+
 /* token nuevo y baja */
 const uY = E.post({ accion: 'usuarios_lista', token: ADMIN }).usuarios.filter(u => u.nombre === 'Director Ypoti')[0];
 r = E.post({ accion: 'usuario_guardar', token: ADMIN, usuario: Object.assign({}, uY), nuevo_token: true }); assert(r.ok && r.token && r.token !== VY); assert(E.post({ accion: 'sync', token: VY }).sesion_invalida, 'el token viejo deja de valer'); assert(E.post({ accion: 'sync', token: r.token }).ok);

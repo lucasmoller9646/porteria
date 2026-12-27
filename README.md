@@ -6,6 +6,15 @@ Sigue la misma receta de los otros apps de campo (Registro de manejo, Orden de c
 
 - **Versión**: app 1.4.0 · servidor 1.3.0 (Apps Script) · servidor 2.0.0 (Supabase, dentro del Ypoti Campo)
 
+## Novedades 1.22.0 · Sale sin chapa: la foto primero y la IA ayuda a encontrarlo (27/12/2026)
+
+- Al tocar **SALE** sin chapa se abre la cámara. Mientras el portero mira la grilla, la IA compara la foto con las de los que figuran adentro (sin chapa, y las motos con chapa) y muestra hasta tres parecidas; después las confirma con las fotos grandes («Muy parecida» / «Podría ser»). Tocar una abre su salida con las dos fotos juntas. Nunca hace esperar: se puede elegir de la grilla o registrar la salida igual, y la foto queda con la salida.
+- Compara la **moto** y, si pasaron menos de 18 horas, también la ropa, la gorra y la mochila, que deciden entre motos iguales. No compara caras: eso lo mira el portero.
+- **Revisión por las fotos** (parámetro `revision_fotos`, apagado de fábrica; se enciende en Más › Tiempos límite, alta seguridad y avisos): cada hora une las salidas sueltas sin chapa con su entrada y cierra las motos sin chapa que volvieron a entrar. Solo corrige con parecido alto y una sola candidata. Los casos de confianza media de la revisión de siempre se deciden con las fotos.
+- Servidor 1.22.0: acción `buscar_sin_chapa` (paso 1 y 2). Modelos: `claude-haiku-5-5` para elegir y `claude-sonnet-5-6` para confirmar (propiedad `ANTHROPIC_MODEL_COMPARAR`).
+- Funciones del editor: `unirParesRevisados` (15 pares comparados foto por foto el 27/12; se corre una vez), `probarBusquedaSinChapa` (mide aciertos con salidas reales, no escribe) y `verRevisionFotos` (muestra qué corregiría, no escribe).
+- Corregido: las llaves «Revisar cada hora» y «Corregir sola cuando está segura» no se podían apagar; el doble toque en un periódico podía registrar dos pasos.
+
 ## Novedades 1.21.0 · Baja de varios sin salida (27/12/2026)
 
 - El administrador tiene en «Adentro» el botón **Dar de baja varios sin salida**: elige por días desde la entrada («hace más de» o «en los últimos» X días), opcionalmente solo los sin chapa, desmarca los que sigan adentro, escribe el motivo y los cierra juntos. Quedan en el historial como «Cerrado por administración»; los periódicos no aparecen.

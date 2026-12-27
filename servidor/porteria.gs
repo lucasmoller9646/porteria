@@ -42,7 +42,7 @@
  * Actualización: pegar el archivo nuevo, guardar, ejecutar "instalar" (agrega hojas y columnas nuevas sin tocar los
  *   datos) y Implementar › Administrar implementaciones › lápiz › Versión "Nueva versión" › Implementar.
  */
-const VERSION = '1.21.0';
+const VERSION = '1.22.0';
 const CONFIG = {
   FOLDER_ID: '',           // vacío = se crea sola la carpeta CARPETA_NOMBRE en "Mi unidad" (el id queda en Propiedades)
   CARPETA_NOMBRE: 'Portería Arroyito-Azotey (base de datos)',
@@ -56,7 +56,8 @@ const CONFIG = {
   CATEGORIAS: ['Director', 'Funcionario', 'Proveedor habitual', 'Vecino', 'Otro'],
   MOTIVOS: ['Trabajo', 'Proveedor o servicio', 'Descarga de materia prima', 'Entrega o retiro de carga', 'Visita', 'Paseo o conocer', 'Vecino', 'Otro'],
   WA: { api: 'v23.0' },   // el número (WHATSAPP_PHONE_ID) y la cuenta (WHATSAPP_WABA_ID) van en Propiedades del script
-  IA_MODELO: 'claude-haiku-5-5'
+  IA_MODELO: 'claude-haiku-5-5',
+  IA_MODELO_COMPARAR: 'claude-sonnet-5-6' // compara las fotos grandes al buscar a quien sale sin chapa (se cambia con ANTHROPIC_MODEL_COMPARAR)
 };
 const TIPO_TXT = { auto: 'Auto', camioneta: 'Camioneta', camion: 'Camión', moto: 'Moto', bicicleta: 'Bicicleta', a_pie: 'Persona a pie', maquinaria: 'Maquinaria agrícola', otro: 'Vehículo' };
 // Las primeras columnas son las "livianas": el historial lee solo esas para filtrar y después trae las filas completas.
@@ -90,6 +91,7 @@ const PARAMETROS_INICIALES = [
   ['aviso_salidas', 'no', 'WhatsApp a los directores de la estancia también en cada salida'],
   ['retencion_ci_dias', '0', 'Días que se guardan las fotos de las cédulas (0 = no se borran)'],
   ['revision_ia', 'si', 'Revisión de registros por la IA cada hora: busca entradas sin salida que en realidad salieron (chapa mal escrita, salida suelta, la misma persona volvió a entrar)'],
+  ['revision_fotos', 'no', 'Revisión por las fotos cada hora: une las salidas sin chapa con su entrada y cierra las motos sin chapa que volvieron a entrar'],
   ['revision_ia_auto', 'si', 'La revisión de la IA corrige sola los casos en que está segura; los dudosos quedan marcados para revisar']
 ];
 const MODELOS = { ingreso: 'porteria_ingreso', alerta_paso: 'porteria_alerta_paso', novedad: 'porteria_novedad' };
@@ -116,6 +118,7 @@ function despachar_(b) {
     case 'entrar': return entrar_(u, b);
     case 'sync': return estado_(u, b, false);
     case 'ia_foto': return iaFoto_(u, b);
+    case 'buscar_sin_chapa': return buscarSinChapa_(u, b);
     case 'entrada': return entrada_(u, b);
     case 'salida': return salida_(u, b);
     case 'paso_periodico': return pasoPeriodico_(u, b);
@@ -413,9 +416,11 @@ const IA_ESQUEMA = {
  *  respuesta llegaba vacía. Por eso el tope es amplio, se pide esfuerzo bajo y la respuesta sale con formato JSON fijo.
  *  Si el modelo configurado no acepta alguna de esas opciones (HTTP 400), se reintenta sin ella. */
 /** Pregunta de texto a la IA con respuesta en JSON de esquema fijo (misma lógica de reintento que la lectura de fotos). */
-function iaTexto_(texto, esquema) {
+function iaTexto_(texto, esquema) { return iaContenido_([{ type: 'text', text: texto }], esquema); }
+/** Igual, con contenido armado por quien llama (texto e imágenes) y el modelo que se pida. */
+function iaContenido_(contenido, esquema, modelo) {
   const key = prop_('ANTHROPIC_API_KEY'); if (!key) return { o: null, error: 'falta ANTHROPIC_API_KEY' };
-  const base = { model: prop_('ANTHROPIC_MODEL') || CONFIG.IA_MODELO, max_tokens: 4096, messages: [{ role: 'user', content: [{ type: 'text', text: texto }] }] };
+  const base = { model: modelo || prop_('ANTHROPIC_MODEL') || CONFIG.IA_MODELO, max_tokens: 4096, messages: [{ role: 'user', content: contenido }] };
   const formato = { type: 'json_schema', schema: esquema }; const variantes = [{ output_config: { effort: 'low', format: formato } }, { output_config: { format: formato } }, {}];
   let ultimo = '';
   for (let i = 0; i < variantes.length; i++) {
@@ -475,6 +480,88 @@ function probarIA() {
     const t0 = Date.now(); const x = iaLeer_(par[0], Utilities.base64Encode(f.getBlob().getBytes()));
     console.log(par[0] + ' (' + f.getName() + ', ' + (Date.now() - t0) + ' ms): ' + (x.o ? JSON.stringify(x.o) : 'ERROR · ' + x.error + (x.crudo ? ' · ' + x.crudo : '')));
   });
+}
+
+/* ---------- IA: buscar a quien sale sin chapa (v1.22.0) ----------
+ * Al tocar «SALE» sin chapa el portero saca la foto y, mientras mira la grilla, la IA la compara con las de quienes figuran adentro.
+ * Dos pasos: (1) con la descripción de cada entrada y su miniatura se eligen hasta 6 parecidas; (2) esas se comparan con sus fotos
+ * grandes. Se compara la MOTO y, si es del mismo día, la ropa (hay muchas motos iguales); nunca la cara. Solo sugiere: quién sale lo decide y lo registra el portero. */
+const BUSCAR_ = { FICHAS: 200, MINIS: 90, FINALISTAS: 6, MOSTRAR: 3 };
+const BUSCAR_ESQ1_ = { type: 'object', additionalProperties: false, required: ['foto_ok', 'problema', 'tipo', 'chapa', 'parecidas'], properties: { foto_ok: { type: 'boolean' }, problema: { type: 'string' }, tipo: { type: 'string', enum: ['moto', 'bicicleta', 'a_pie', 'maquinaria', 'auto', 'camioneta', 'camion', 'otro'] }, chapa: { type: 'string', description: 'letras y números sin espacios; vacío si no se lee con seguridad' }, parecidas: { type: 'array', items: { type: 'integer' }, description: 'números de ficha, de la más parecida a la menos; hasta 6' } } };
+const BUSCAR_ESQ2_ = { type: 'object', additionalProperties: false, required: ['candidatas'], properties: { candidatas: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['n', 'parecido', 'coincide'], properties: { n: { type: 'integer' }, parecido: { type: 'string', enum: ['alto', 'medio'] }, coincide: { type: 'string' } } } } } };
+const BUSCAR_REGLA_ = 'Compare el VEHÍCULO: color de cada parte (tanque, guardabarros, carenado), marca y modelo, forma del faro y de los guiños, tipo de llantas, calcomanías y dibujos, parrilla, baúl, espejos, puños, golpes y piezas que faltan. Hay muchas motos iguales: mismo modelo y color, sin chapa. Cada foto dice cuántas horas pasaron: si son menos de 18, la ropa, la gorra o el casco, la mochila, el calzado y la carga suelen ser los mismos y DECIDEN entre motos iguales (si la ropa es claramente otra, no es la misma); si pasó más tiempo, la ropa no cuenta ni a favor ni en contra. No compare caras ni intente reconocer a la persona. Las fotos pueden ser de noche o de otro ángulo: la luz cambia los colores.';
+const imgJpg_ = d => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: d } });
+/** Fichas a comparar: los que figuran adentro sin chapa (los más recientes primero) y después las motos con chapa, por si la chapa no se ve al salir. */
+function buscarFichas_(filas) {
+  const ult = (x, y) => (Number(y.entrada_ms) || 0) - (Number(x.entrada_ms) || 0); const l = filas.filter(f => f.estado === 'adentro' && !si_(f.periodico) && f.foto_vehiculo);
+  return l.filter(f => !f.chapa).sort(ult).concat(l.filter(f => f.chapa && f.tipo === 'moto').sort(ult)).slice(0, BUSCAR_.FICHAS);
+}
+const BUSCAR_TXT_ = {
+  salida: ['La primera foto es un vehículo (casi siempre una moto) que está SALIENDO de una estancia en Paraguay sin chapa a la vista. Las fichas son de los que entraron y todavía figuran adentro.', 'La primera foto es un vehículo que está SALIENDO. Las siguientes, numeradas, son fotos de ENTRADA.'],
+  reingreso: ['La primera foto es un vehículo (casi siempre una moto) que ENTRÓ a una estancia en Paraguay. Las fichas son de entradas POSTERIORES: se busca si el mismo vehículo volvió a entrar.', 'La primera foto es un vehículo que entró. Las siguientes, numeradas, son de entradas posteriores.']
+};
+/** Horas entre la primera foto y la de la ficha: dice cuánto vale la ropa. */
+const horasTxt_ = (f, refMs) => { const n = Math.round(Math.abs((refMs || Date.now()) - Number(f.entrada_ms)) / 360000) / 10; return isFinite(n) && Number(f.entrada_ms) ? (n < 48 ? String(n).replace('.', ',') + ' h de diferencia' : Math.round(n / 24) + ' días de diferencia') : ''; };
+/** Paso 1 (rápido): por la descripción y la miniatura elige las fichas parecidas. Devuelve { error } o { foto_ok, problema, tipo, chapa, orden: [índices] }. */
+function buscarElegir_(data, fichas, caso, refMs) {
+  const r = { foto_ok: true, problema: '', tipo: '', chapa: '', orden: [] }; if (!fichas.length) return r;
+  const c = [imgJpg_(data), { type: 'text', text: 'BUSCAR SIN CHAPA. ' + BUSCAR_TXT_[caso][0] + ' Si en la primera foto hay varios vehículos, interesa el más cercano, en el centro. Cada ficha trae número, descripción y a veces una miniatura. Elija las que podrían ser el MISMO vehículo, de la más a la menos parecida: hasta ' + BUSCAR_.FINALISTAS + ', y ninguna que sea claramente otro. Una calcomanía o un dibujo que coincide vale más que el color. ' + BUSCAR_REGLA_ + ' Si se lee la chapa, escríbala; si no, vacío. "foto_ok" en false solo si no se distingue ningún vehículo. Responda SOLO con JSON.' }];
+  fichas.forEach((f, i) => { c.push({ type: 'text', text: 'Ficha ' + (i + 1) + ': ' + (TIPO_TXT[f.tipo] || 'Vehículo') + (f.chapa ? ' · chapa ' + f.chapa : '') + ' · ' + horasTxt_(f, refMs) + ' · ' + (txt_(f.descripcion, 120) || 'sin descripción') });
+    const m = i < BUSCAR_.MINIS && /^data:image\/jpeg;base64,(.+)$/.exec(String(f.mini || '')); if (m) c.push(imgJpg_(m[1])); });
+  const a = iaContenido_(c, BUSCAR_ESQ1_); if (!a.o) return { error: a.error };
+  r.foto_ok = a.o.foto_ok !== false; r.problema = r.foto_ok ? '' : txt_(a.o.problema, 140) || 'no se distingue el vehículo'; r.tipo = CONFIG.TIPOS.indexOf(a.o.tipo) >= 0 ? a.o.tipo : ''; r.chapa = normChapa_(a.o.chapa);
+  if (!r.foto_ok) return r;
+  const sumar = i => { if (i >= 0 && i < fichas.length && r.orden.indexOf(i) < 0 && r.orden.length < BUSCAR_.FINALISTAS) r.orden.push(i); };
+  if (r.chapa) fichas.forEach((f, i) => { if (f.chapa && mismaChapa_(f.chapa, r.chapa)) sumar(i); });
+  (Array.isArray(a.o.parecidas) ? a.o.parecidas : []).forEach(x => sumar(ent_(x, 0) - 1)); return r;
+}
+/** Paso 2: compara con las fotos grandes de las elegidas. Devuelve { error } o { candidatos: [{ id, parecido: alto|medio, coincide }] }. */
+function buscarConfirmar_(data, elegidas, caso, refMs) {
+  if (!elegidas.length) return { candidatos: [] };
+  const c = [imgJpg_(data), { type: 'text', text: 'COMPARAR FINALISTAS. ' + BUSCAR_TXT_[caso][1] + ' Si hay varios vehículos, compare el más cercano. Diga cuáles son el mismo vehículo: "alto" solo si es casi seguro, porque coinciden detalles propios (calcomanías, golpes, piezas, combinación de colores) o, con menos de 18 horas, la misma moto Y la misma ropa, y nada lo contradice: que sea de la misma marca, modelo y color no alcanza, porque hay muchas iguales. "medio" si podría ser. No incluya las demás. ' + BUSCAR_REGLA_ + ' En "coincide", en español y en no más de doce palabras, los detalles que coinciden, para que el portero los mire. Puede que no sea ninguna: no fuerce. Responda SOLO con JSON.' }]; const vistas = {};
+  elegidas.forEach((f, i) => { try { const d = Utilities.base64Encode(DriveApp.getFileById(f.foto_vehiculo).getBlob().getBytes()); c.push({ type: 'text', text: 'Foto ' + (i + 1) + ' · ' + horasTxt_(f, refMs) }, imgJpg_(d)); vistas[i] = true; } catch (e) {} });
+  if (c.length < 3) return { error: 'no se pudieron abrir las fotos de la entrada' };
+  const b = iaContenido_(c, BUSCAR_ESQ2_, prop_('ANTHROPIC_MODEL_COMPARAR') || CONFIG.IA_MODELO_COMPARAR); if (!b.o) return { error: b.error };
+  const peso = { alto: 2, medio: 1 }, ya = {};
+  return { candidatos: (Array.isArray(b.o.candidatas) ? b.o.candidatas : []).map(x => ({ i: ent_(x.n, 0) - 1, parecido: x.parecido, coincide: txt_(x.coincide, 140) })).filter(x => vistas[x.i] && peso[x.parecido] && !ya[x.i] && (ya[x.i] = true))
+    .sort((x, y) => peso[y.parecido] - peso[x.parecido] || x.i - y.i).slice(0, BUSCAR_.MOSTRAR).map(x => ({ id: elegidas[x.i].id, parecido: x.parecido, coincide: x.coincide })) };
+}
+/** Los dos pasos seguidos (revisión de cada hora y medición). */
+function buscarComparar_(data, fichas, caso, refMs) {
+  const a = buscarElegir_(data, fichas, caso || 'salida', refMs); if (a.error) return a; const b = buscarConfirmar_(data, a.orden.map(i => fichas[i]), caso || 'salida', refMs); return Object.assign(a, b);
+}
+const fotoB64_ = id => Utilities.base64Encode(DriveApp.getFileById(id).getBlob().getBytes());
+/** El app lo llama dos veces mientras el portero mira las fotos: paso 1 guarda la foto y devuelve las parecidas; paso 2 las confirma con las fotos grandes. */
+function buscarSinChapa_(u, b) {
+  exigirPortero_(u); const sid = String(b.sal_id || ''); exigir_(idValido_(sid), 'salida sin identificador'); const t0 = Date.now(); const seg = () => Math.round((Date.now() - t0) / 1000) + ' s';
+  if (String(b.paso) === '2') {
+    const id = String(b.foto || ''); exigir_(/^[A-Za-z0-9_-]{15,80}$/.test(id), 'foto desconocida'); let f; try { f = DriveApp.getFileById(id); } catch (e) { throw rechazo_('la foto ya no está disponible'); } exigir_(f.getDescription() === 'porteria', 'foto desconocida');
+    const el = lista_(b.ids).slice(0, BUSCAR_.FINALISTAS).map(vivoPorId_).filter(v => v && v.estado === 'adentro' && v.foto_vehiculo);
+    const x = buscarConfirmar_(Utilities.base64Encode(f.getBlob().getBytes()), el, 'salida'); if (x.error) { console.error('porteria buscar_sin_chapa 2: ' + x.error); return { ok: true, ia: false, ia_error: x.error, candidatos: [] }; }
+    log_(u, 'buscar_sin_chapa', sid, (x.candidatos.map(c => c.id + ' ' + c.parecido).join(', ') || 'ninguna confirmada') + ' de ' + el.length + ' · ' + seg(), b.appv); return { ok: true, ia: true, candidatos: x.candidatos };
+  }
+  const fotoId = guardarFoto_(sid, 'salida', b.imagen); const r = { ok: true, foto: fotoId, ia: false, parecidas: [] }; if (!prop_('ANTHROPIC_API_KEY')) return r;
+  const fichas = buscarFichas_(leer_('vivo').filas); const x = buscarElegir_(String(b.imagen).replace(/^data:image\/jpeg;base64,/, ''), fichas, 'salida');
+  if (x.error) { r.ia_error = x.error; console.error('porteria buscar_sin_chapa 1: ' + x.error); return r; }
+  log_(u, 'buscar_sin_chapa', sid, fichas.length + ' fichas · ' + (x.foto_ok ? x.orden.length + ' parecidas' : 'foto: ' + x.problema) + ' · ' + seg(), b.appv);
+  return Object.assign(r, { ia: true, foto_ok: x.foto_ok, problema: x.problema, tipo: x.tipo, comparadas: fichas.length, parecidas: x.orden.map(i => fichas[i].id) });
+}
+/** Para ejecutar desde el editor: mide la búsqueda con salidas REALES que ya tienen foto a la entrada y a la salida. Para cada una arma la situación
+ *  de ese momento (la correcta entre otras 40 entradas sin chapa) y cuenta cuántas veces la encuentra. No escribe nada en la planilla. */
+function probarBusquedaSinChapa() {
+  const N = 12, OTRAS = 40; if (!prop_('ANTHROPIC_API_KEY')) { console.log('FALTA ANTHROPIC_API_KEY en Propiedades del script.'); return; }
+  const cab = cab_('vivo'); const h = planilla_().getSheetByName('movimientos_' + Utilities.formatDate(new Date(), CONFIG.ZONA, 'yyyy')); const col = h.getRange(1, 1, 1, h.getLastColumn()).getValues()[0];
+  const filas = h.getRange(2, 1, h.getLastRow() - 1, col.length).getValues().map(r => { const o = {}; col.forEach((c, i) => { if (cab.indexOf(c) >= 0) o[c] = valor_(r[i]); }); return o; }).filter(f => f.tipo === 'moto' && f.foto_vehiculo && !si_(f.periodico));
+  const casos = filas.filter(f => f.foto_salida && f.estado === 'salio' && f.entrada_ms).slice(-N); let primera = 0, entre3 = 0, errada = 0, fallos = 0; const t0 = Date.now();
+  for (let k = 0; k < casos.length && Date.now() - t0 < 280000; k++) {
+    const c = casos[k]; const otras = filas.filter(f => f.id !== c.id && !(c.chapa && f.chapa === c.chapa) && Number(f.entrada_ms) < Number(c.salida_ms) && Number(f.entrada_ms) > Number(c.salida_ms) - 5 * 86400000).slice(-OTRAS);
+    const fichas = otras.concat([c]).sort((x, y) => Number(y.entrada_ms) - Number(x.entrada_ms)).map(f => { const o = Object.assign({}, f, { chapa: '' }); try { o.mini = 'data:image/jpeg;base64,' + Utilities.base64Encode(DriveApp.getFileById(f.foto_mini).getBlob().getBytes()); } catch (e) { o.mini = ''; } return o; });
+    const t1 = Date.now(); try { x = buscarComparar_(fotoB64_(c.foto_salida), fichas, 'salida', Number(c.salida_ms)); } catch (e) { x = { error: String(e.message || e) }; }
+    if (x.error) { fallos++; console.log(c.id + ': ERROR · ' + x.error); continue; }
+    const pos = x.candidatos.map(y => y.id).indexOf(c.id); if (pos === 0) primera++; if (pos >= 0) entre3++; else if (x.candidatos.some(y => y.parecido === 'alto')) errada++;
+    console.log(c.id + ' (' + c.descripcion + '): ' + (pos >= 0 ? 'ENCONTRADA en el lugar ' + (pos + 1) + ' (' + x.candidatos[pos].parecido + ')' : 'no la encontró' + (x.candidatos.length ? '; propuso ' + x.candidatos.map(y => y.id + ' ' + y.parecido).join(', ') : '')) + ' · ' + Math.round((Date.now() - t1) / 1000) + ' s');
+  }
+  console.log('RESULTADO: ' + casos.length + ' casos · primera: ' + primera + ' · entre las tres: ' + entre3 + ' · propuso otra con parecido alto: ' + errada + ' · con error: ' + fallos);
 }
 
 /* ---------- entrada ---------- */
@@ -596,7 +683,7 @@ function salida_(u, b) {
     if (!esPeriodico && noCoinciden && si_(p.aviso_novedades)) encolar_('novedad', v, ['en la salida no coincide la cantidad de personas (entraron ' + v.personas + ', salen ' + pers + ')', vehiculoTxt_(v), 'El vehículo ' + aQuien + ' y estuvo ' + duracionTxt_(min) + ' adentro. ' + (v.salida_obs || 'Sin observaciones'), porton + ', ' + diaHora_(ms)], 'pers');
     else if (!esPeriodico && CONFIG.ESTANCIAS.indexOf(v.destino) >= 0 && si_(p.aviso_salidas)) encolar_('novedad', v, ['salió el vehículo que había ingresado a ' + v.destino, vehiculoTxt_(v), 'Estuvo ' + duracionTxt_(min) + ' adentro. Salieron ' + pers + ' persona(s)', porton + ', ' + diaHora_(ms)], 'sal', 'salidas');
     subirRev_(); proxPaso_(); purgarVivo_();
-    log_(u, 'salida', v.id, (v.chapa || 'sin chapa') + ' · ' + duracionTxt_(min) + ' · entraron ' + v.personas + ', salen ' + pers, b.appv);
+    log_(u, 'salida', v.id, (v.chapa || 'sin chapa') + ' · ' + duracionTxt_(min) + ' · entraron ' + v.personas + ', salen ' + pers + (/^(alto|medio)$/.test(b.busqueda_ia) ? ' · encontrado con la IA (' + b.busqueda_ia + ')' : ''), b.appv);
     return Object.assign(estado_(u, b, true), { mov_id: v.id, minutos: min });
   });
 }
@@ -714,17 +801,18 @@ const TIENE_BAUL_ = { auto: 1, camioneta: 1 }; // la foto del baúl se pide solo
 function iaRevision_(v, t) { t = txt_(t, 400); if (!t) return; v.ia_revision = v.ia_revision ? v.ia_revision + ' | ' + t : t; agregarAlerta_(v, 'foto_dudosa'); }
 /** Une una salida sin entrada a la entrada abierta del mismo vehículo: la entrada queda cerrada con los datos de esa salida y la salida suelta, anulada. */
 function unirSalida_(u, b, s, hoja, v, nota) {
+  const como = b.como || 'al corregir la chapa';
   { const sv = vivoPorId_(s.id); if (sv) s = sv; } // si la salida suelta sigue en la base viva, se trabaja sobre esa fila (que guarda también la del historial)
   const p = parametros_(), ms = Number(s.salida_ms) || Date.now(), min = Math.max(0, Math.round((ms - Number(v.entrada_ms)) / 60000));
   ['salida_en', 'salida_ms', 'salida_porton', 'salida_por', 'salida_por_id', 'personas_salida', 'revisado', 'foto_salida', 'docs_salida', 'foto_baul'].forEach(k => { if (s[k]) v[k] = s[k]; });
   v.estado = 'salio'; v.minutos = String(min); v.mini = '';
-  v.salida_obs = [s.salida_obs, 'Salida registrada sin entrada con la chapa ' + (s.chapa ? fmtChapa_(s.chapa) : 'vacía') + '; unida al corregir la chapa'].filter(Boolean).join(' · ');
+  v.salida_obs = [s.salida_obs, 'Salida registrada sin entrada con la chapa ' + (s.chapa ? fmtChapa_(s.chapa) : 'vacía') + '; unida ' + como].filter(Boolean).join(' · ');
   v.chapa_corregida = v.chapa_corregida ? v.chapa_corregida + ' | ' + nota : nota;
   if (s.ia_revision) iaRevision_(v, s.ia_revision);
   const lim = limiteMov_(v, p); if (lim > 0 && min > lim) { agregarAlerta_(v, v.destino === CONFIG.PASO ? 'paso_demora' : 'tiempo_excedido'); v.limite_min = String(lim); }
   if (!si_(v.periodico) && s.personas_salida !== '' && s.personas_salida !== undefined && String(s.personas_salida) !== String(v.personas)) agregarAlerta_(v, 'personas_no_coinciden');
   guardarMov_(v);
-  s.estado = 'anulado'; s.anulado_por = u.nombre; s.anulado_motivo = 'Unida a la entrada ' + v.id + ' al corregir la chapa'; s.chapa_corregida = s.chapa_corregida ? s.chapa_corregida + ' | ' + nota : nota;
+  s.estado = 'anulado'; s.anulado_por = u.nombre; s.anulado_motivo = 'Unida a la entrada ' + v.id + ' ' + como; s.chapa_corregida = s.chapa_corregida ? s.chapa_corregida + ' | ' + nota : nota;
   if (s.hoja && s._fila && vivoPorId_(s.id) === s) guardarMov_(s); else { s.actualizado_en = iso_(Date.now()); escribir_(hoja, s); }
   subirRev_(); purgarVivo_(); log_(u, 'salida_unida', v.id, nota + ' · salida ' + s.id + ' · ' + duracionTxt_(min), b.appv);
   return Object.assign(estado_(u, b, true), { mov_id: v.id, unida: true });
@@ -778,15 +866,15 @@ function revisionIA_(manual) {
       '\nResponda con "mismo" (true si se trata del mismo vehículo/salida, o en el caso de la entrada posterior, si A salió antes de B), "confianza" (alta solo si los datos coinciden claramente: misma cédula, o chapa con un solo error típico y el mismo tipo de vehículo y horarios coherentes) y "explicacion" corta en español.';
     const x = iaTexto_(pregunta, IA_REV_ESQ_); res.revisados++;
     if (!x.o) { if (/ANTHROPIC_API_KEY/.test(x.error)) break; continue; }
-    const o = x.o; hechos[clave] = (o.mismo ? 'si' : 'no') + ':' + o.confianza; const expl = txt_(o.explicacion, 200);
+    const o = x.o;
+    if (o.mismo && o.confianza === 'media') { const f = fotosIguales_(v, pr.r, pr.tipo === 'A'); if (f) { o.confianza = 'alta'; o.explicacion = txt_(o.explicacion, 110) + ' · Las fotos coinciden: ' + f; } } // con la duda, deciden las fotos
+    hechos[clave] = (o.mismo ? 'si' : 'no') + ':' + o.confianza; const expl = txt_(o.explicacion, 200);
     if (!o.mismo || o.confianza === 'baja') continue;
     const uIA = { id: 'ia', nombre: 'Revisión IA' };
     if (o.confianza === 'alta' && auto) {
       usados[v.id] = 1; usados[pr.r.id] = 1;
       if (pr.tipo === 'A') { unirSalida_(uIA, {}, pr.r, pr.r._hoja, v, 'Revisión de la IA: ' + expl); res.unidas++; }
-      else { const ms = Number(pr.r.entrada_ms); v.estado = 'salio'; v.salida_en = pr.r.entrada_en; v.salida_ms = String(ms); v.salida_por = uIA.nombre; v.salida_por_id = 'ia';
-        v.salida_obs = 'Cerrado por la revisión de la IA (salió a más tardar cuando volvió a entrar, ' + pr.r.entrada_en + '): ' + expl; v.minutos = String(Math.max(0, Math.round((ms - Number(v.entrada_ms)) / 60000))); v.mini = '';
-        agregarAlerta_(v, 'cerrado_ia'); guardarMov_(v); log_(uIA, 'ia_cierra', v.id, expl + ' · ' + pr.r.id, ''); res.cerradas++; }
+      else { cerrarPorReingreso_(uIA, v, pr.r, expl); res.cerradas++; }
     } else if (lista_(v.alertas).indexOf('revisar_ia') < 0) {
       v.ia_revision = (v.ia_revision ? v.ia_revision + ' | ' : '') + 'Sugerencia de la IA (' + o.confianza + '): ' + expl + ' [' + (pr.tipo === 'A' ? 'salida ' : 'entrada posterior ') + pr.r.id + ', chapa ' + (pr.r.chapa || 'sin chapa') + ']';
       agregarAlerta_(v, 'revisar_ia'); guardarMov_(v); res.marcadas++;
@@ -797,8 +885,86 @@ function revisionIA_(manual) {
   if (res.unidas || res.cerradas || res.marcadas) { subirRev_(); proxPaso_(); }
   return res;
 }
+function cerrarPorReingreso_(uIA, v, r, expl) {
+  const ms = Number(r.entrada_ms); v.estado = 'salio'; v.salida_en = r.entrada_en; v.salida_ms = String(ms); v.salida_por = uIA.nombre; v.salida_por_id = uIA.id;
+  v.salida_obs = 'Cerrado por la revisión de la IA (salió a más tardar cuando volvió a entrar, ' + r.entrada_en + '): ' + expl; v.minutos = String(Math.max(0, Math.round((ms - Number(v.entrada_ms)) / 60000))); v.mini = '';
+  agregarAlerta_(v, 'cerrado_ia'); guardarMov_(v); log_(uIA, 'ia_cierra', v.id, expl + ' · ' + r.id, '');
+}
+/** ¿Las fotos de los dos registros son del mismo vehículo? Devuelve lo que coincide, o '' si no hay fotos o no está segura. */
+function fotosIguales_(v, r, esSalida) {
+  const id = esSalida ? r.foto_salida : r.foto_vehiculo; if (!id || !v.foto_vehiculo) return '';
+  try { const x = buscarConfirmar_(fotoB64_(id), [v], esSalida ? 'salida' : 'reingreso', Number(esSalida ? r.salida_ms : r.entrada_ms)); const c = (x.candidatos || [])[0]; return c && c.parecido === 'alto' ? c.coincide || 'mismo vehículo' : ''; } catch (e) { return ''; }
+}
+/* ---------- revisión por las FOTOS (v1.22.0) ----------
+   Para lo que entra o sale SIN CHAPA y sin cédula, que las reglas de arriba no pueden emparejar:
+   A) una salida suelta con foto → la entrada abierta del mismo vehículo (se unen);
+   B) una moto que sigue «adentro» sin chapa y que volvió a entrar después (se cierra a esa hora).
+   Solo corrige cuando la IA da parecido ALTO con UNA sola. Trabaja fuera del candado: el portón no espera; cada corrección entra al candado
+   y vuelve a leer el registro. Cada caso se mira una vez (los abiertos, de nuevo a los 3 días). Se enciende con el parámetro revision_fotos. */
+function revisionFotos_(aplicar, hasta) {
+  const res = { salidas: 0, abiertos: 0, unidas: 0, cerradas: 0, dudas: 0, errores: 0 }; if (!prop_('ANTHROPIC_API_KEY')) return res;
+  const DIA = 86400000, ahora = Date.now(), uIA = { id: 'ia', nombre: 'Revisión IA' }; let hechos = {}; try { hechos = JSON.parse(prop_('IA_FOTO_HECHOS') || '{}'); } catch (e) {}
+  const k = id => String(id).slice(0, 12), ver = t => { if (!aplicar) console.log(t); };
+  const abiertos = leer_('vivo').filas.filter(v => v.estado === 'adentro' && !si_(v.periodico) && Number(v.entrada_ms) && v.foto_vehiculo);
+  let regs = []; hojasMov_().slice(0, 2).forEach(n => { regs = regs.concat(leer_(n).filas.filter(r => r.estado !== 'anulado' && !si_(r.periodico) && (Number(r.salida_ms) || Number(r.entrada_ms)) >= ahora - 16 * DIA)); });
+  const cerrados = {}; const enCandado = fn => conCandado_(() => { Object.keys(TABLAS_).forEach(n => delete TABLAS_[n]); const ok = fn(); if (ok) { subirRev_(); proxPaso_(); } flushLog_(); return ok; });
+  const sueltas = regs.filter(r => /^s/.test(r.id) && r.estado === 'salio' && !Number(r.entrada_ms) && r.foto_salida && !r.chapa && !hechos[k(r.id)]).sort((x, y) => y.salida_ms - x.salida_ms);
+  for (let i = 0; i < sueltas.length && Date.now() < hasta; i++) {
+    const s = sueltas[i], ms = Number(s.salida_ms); const fichas = buscarFichas_(abiertos.filter(v => !cerrados[v.id] && Number(v.entrada_ms) < ms)); if (!fichas.length) { hechos[k(s.id)] = ahora; continue; }
+    let x; try { x = buscarComparar_(fotoB64_(s.foto_salida), fichas, 'salida', ms); } catch (e) { x = { error: String(e.message || e) }; } if (x.error) { res.errores++; if (/API_KEY|429|529/.test(x.error)) break; continue; }
+    res.salidas++; hechos[k(s.id)] = ahora; const altos = (x.candidatos || []).filter(c => c.parecido === 'alto'); if (altos.length !== 1) { if ((x.candidatos || []).length) { res.dudas++; ver('DUDA salida ' + s.id + ' (' + s.salida_en + '): ' + x.candidatos.map(c => c.id + ' ' + c.parecido + ' «' + c.coincide + '»').join(' | ')); } continue; }
+    const c = altos[0]; cerrados[c.id] = 1; ver('UNIR salida ' + s.id + ' (' + s.salida_en + ') con entrada ' + c.id + ': ' + c.coincide); res.unidas++;
+    if (aplicar && !enCandado(() => { const v = vivoPorId_(c.id), m = buscarMov_(s.id); if (!v || v.estado !== 'adentro' || !m || m.fila.estado !== 'salio' || Number(m.fila.entrada_ms)) return false; unirSalida_(uIA, { como: 'por la revisión de las fotos' }, m.fila, m.hoja, v, 'Revisión de las fotos: ' + c.coincide); return true; })) res.unidas--;
+  }
+  const sinCh = abiertos.filter(v => !cerrados[v.id] && !v.chapa && v.tipo === 'moto' && ahora - v.entrada_ms > 12 * 3600000 && !(hechos[k(v.id)] > ahora - 3 * DIA)).sort((x, y) => x.entrada_ms - y.entrada_ms);
+  for (let i = 0; i < sinCh.length && Date.now() < hasta; i++) {
+    const v = sinCh[i], t = Number(v.entrada_ms); const fichas = regs.filter(r => r.id !== v.id && r.tipo === 'moto' && r.foto_vehiculo && Number(r.entrada_ms) > t + 30 * 60000 && Number(r.entrada_ms) < t + 6 * DIA).sort((x, y) => x.entrada_ms - y.entrada_ms).slice(0, 300); if (!fichas.length) continue;
+    let x; try { x = buscarComparar_(fotoB64_(v.foto_vehiculo), fichas, 'reingreso', t); } catch (e) { x = { error: String(e.message || e) }; } if (x.error) { res.errores++; if (/API_KEY|429|529/.test(x.error)) break; continue; }
+    res.abiertos++; hechos[k(v.id)] = ahora; const altos = (x.candidatos || []).filter(c => c.parecido === 'alto'); if (!altos.length) { if ((x.candidatos || []).length) { res.dudas++; ver('DUDA abierto ' + v.id + ' (' + v.entrada_en + '): ' + x.candidatos.map(c => c.id + ' ' + c.parecido + ' «' + c.coincide + '»').join(' | ')); } continue; }
+    const r = altos.map(c => Object.assign({ coincide: c.coincide }, fichas.filter(f => f.id === c.id)[0])).sort((p, q) => p.entrada_ms - q.entrada_ms)[0]; // la primera vez que volvió a entrar
+    ver('CERRAR ' + v.id + ' (' + v.entrada_en + '): volvió a entrar ' + r.entrada_en + ' [' + r.id + ']: ' + r.coincide); res.cerradas++;
+    if (aplicar && !enCandado(() => { const w = vivoPorId_(v.id); if (!w || w.estado !== 'adentro') return false; cerrarPorReingreso_(uIA, w, r, 'Las fotos coinciden: ' + r.coincide); return true; })) res.cerradas--;
+  }
+  if (aplicar) { Object.keys(hechos).forEach(x => { if (hechos[x] < ahora - 16 * DIA) delete hechos[x]; }); const ks = Object.keys(hechos).sort((a, b) => hechos[a] - hechos[b]); ks.slice(0, Math.max(0, ks.length - 260)).forEach(x => delete hechos[x]); setProp_('IA_FOTO_HECHOS', JSON.stringify(hechos)); }
+  return res;
+}
+/** Para ejecutar desde el editor: muestra lo que corregiría la revisión por las fotos, sin tocar nada. */
+function verRevisionFotos() { console.log('RESULTADO (simulación): ' + JSON.stringify(revisionFotos_(false, Date.now() + 280000))); }
+/** Pares de salida suelta y entrada abierta ya comparados foto por foto el 27/12/2026. Se corre UNA vez desde el editor; repetirlo no cambia nada. */
+const PARES_REVISADOS_ = { unir: [
+    ['s5e68a341fe4a9c12e4', 'm0a5c210893e14b0f0f', 'mismo dibujo de Sonic en el guardabarros, tanque Star rojo'],
+    ['s575b3af66b5bd1a8d1', 'mf3100ae3290a8bfbe7', 'Star azul con protectores de manos azules, mismo día'],
+    ['s7cf4c72be4a784274a', 'm94c0ffcab59b630641', 'Taiga azul con frente negro, misma cédula'],
+    ['s09dfccbc11be5f8db8', 'm35abca46f10367b81b', 'Star negra, faro cuadrado, cables sueltos y etiqueta en el tanque'],
+    ['sa81d1219076e9a6bce', 'm6437ffaa0f329ff882', 'Star negra de Centurión, chapa 272 ABGR'],
+    ['sa8598e9d3d0f8584e2', 'mbe1f2090cf98cfa9c3', 'Star azul con protectores de manos azules'],
+    ['s84ca243514a23fe8ff', 'm6ceb50bf24835ccee3', 'chapa mal escrita: AAGM 197'],
+    ['sd6b78324ce2e98c430', 'm98b0888e679545ec72', 'chapa mal escrita: ACAR 082'],
+    ['s4ae5ad79a9e553c48a', 'm0f964e64a43e7e251a', 'a la salida se escribió AANUO52 con la letra O']
+  ], reingreso: [
+    ['m8c79eda0078357011b', 'mbe1f2090cf98cfa9c3', 'misma Star azul con protectores de manos'],
+    ['m014884410b68649875', 'm6437ffaa0f329ff882', 'misma Star negra con adhesivos rojos en la horquilla'],
+    ['m5df1b1cd7e97f331aa', 'mcd5f1025630c88502a', 'Star negra con blanco, mismo conductor'],
+    ['m1f197828de2df888fd', 'me33fad09d3071d71da', 'chapa mal escrita: AAVU 737'],
+    ['m9d63afe24798a1df04', 'mf555762773bbb7d141', 'chapa mal escrita: WFAO 783'],
+    ['m6f3ebb4e6f5b25476e', 'm7659e2f4008be53623', 'chapa mal escrita: BGO 092']
+  ] };
+function unirParesRevisados() {
+  const u = { id: 'ia', nombre: 'Revisión IA' }; let n = 0;
+  conCandado_(() => {
+    PARES_REVISADOS_.unir.forEach(p => { const v = vivoPorId_(p[1]), m = buscarMov_(p[0]); if (!v || v.estado !== 'adentro' || !m || m.fila.estado !== 'salio' || Number(m.fila.entrada_ms)) { console.log('ya estaba: ' + p[1]); return; }
+      unirSalida_(u, { como: 'por la revisión de las fotos' }, m.fila, m.hoja, v, 'Revisión de las fotos (27/12): ' + p[2]); n++; console.log('unida: ' + p[1] + ' · ' + p[2]); });
+    PARES_REVISADOS_.reingreso.forEach(p => { const v = vivoPorId_(p[0]), m = buscarMov_(p[1]); if (!v || v.estado !== 'adentro' || !m || !(Number(m.fila.entrada_ms) > Number(v.entrada_ms))) { console.log('ya estaba: ' + p[0]); return; }
+      cerrarPorReingreso_(u, v, m.fila, 'Las fotos coinciden (27/12): ' + p[2]); n++; console.log('cerrada: ' + p[0] + ' · ' + p[2]); });
+    if (n) { subirRev_(); proxPaso_(); } flushLog_();
+  });
+  console.log('RESULTADO: ' + n + ' registros corregidos.');
+}
 /** Disparador de cada hora (y función para correr a mano desde el editor). */
-function revisionIA() { return conCandado_(() => { const r = revisionIA_(false); flushLog_(); Logger.log(JSON.stringify(r)); return r; }); }
+function revisionIA() {
+  const t0 = Date.now(); const r = conCandado_(() => { const x = revisionIA_(false); flushLog_(); return x; });
+  if (si_(parametros_().revision_fotos)) r.fotos = revisionFotos_(true, t0 + 270000); Logger.log(JSON.stringify(r)); return r;
+}
 function revisionIAAhora_(u, b) { exigirAdmin_(u); return conCandado_(() => { const r = revisionIA_(true); log_(u, 'revision_ia', '', JSON.stringify(r), b.appv); return Object.assign(estado_(u, b, true), { revision: r }); }); }
 function chapaCorregir_(u, b) {
   // El portero o el administrador corrigen la chapa mal anotada de un registro. Queda la chapa anterior, quién y cuándo.
@@ -957,7 +1123,7 @@ function reevaluarLimites_() {
 function paramGuardar_(u, b) {
   exigirAdmin_(u); const clave = String(b.clave || ''); const def = PARAMETROS_INICIALES.filter(p => p[0] === clave)[0]; exigir_(def, 'parámetro desconocido');
   let valor = txt_(b.valor, clave === 'limites_motivo' ? 600 : 40);
-  if (/^aviso_/.test(clave) || clave === 'fase_implementacion' || clave === 'modo_restricto' || clave === 'baul_obligatorio') valor = si_(valor) ? 'si' : 'no';
+  if (/^(aviso|revision)_/.test(clave) || clave === 'fase_implementacion' || clave === 'modo_restricto' || clave === 'baul_obligatorio') valor = si_(valor) ? 'si' : 'no';
   else if (clave === 'limites_motivo') { let o = null; try { o = JSON.parse(valor); } catch (e) {} exigir_(o && typeof o === 'object', 'Los límites no son válidos'); const r = {}; CONFIG.MOTIVOS.forEach(m => { const n = ent_(o[m], 0); exigir_(n >= 0 && n <= 100000, 'El límite de «' + m + '» tiene que ser un número de minutos'); r[m] = n; }); valor = JSON.stringify(r); }
   else { const n = ent_(valor, null); exigir_(n !== null && n >= 0 && n <= 100000, 'El valor tiene que ser un número'); exigir_(clave !== 'limite_paso_min' || n >= 1, 'El límite tiene que ser de al menos 1 minuto'); valor = String(n); }
   return conCandado_(() => {

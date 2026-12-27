@@ -142,7 +142,7 @@ const TIPOS_SIN = [['a_pie', 'A pie', '🚶'], ['bicicleta', 'Bicicleta', '🚲'
 const tiposSin = () => '<div class="tipos2">' + TIPOS_SIN.map(t => '<button type="button" class="btn" data-a="sc-tipo" data-v="' + t[0] + '"><span class="e" aria-hidden="true">' + t[2] + '</span>' + t[1] + '</button>').join('') + '</div>';
 /* Quien sale sin chapa se reconoce por la foto: grilla de fotos grandes, primero los que entraron hoy; los de más de un día van plegados (casi siempre ya salieron). */
 const SCQ = { q: '', viejos: false };
-const fotoSin = m => { const t = TIPO[m.tipo] || TIPO.otro; return '<button type="button" class="fsin" data-a="abrir-salida" data-id="' + h(m.id) + '"><span class="ph"' + (m.mini ? ' style="background-image:url(' + h(m.mini) + ')"' : m.foto_mini ? ' data-foto="' + h(m.foto_mini) + '"' : '') + '>' + (m.mini ? '' : t.ico) + '</span><b>' + h(m.conductor_nombre || t.txt) + '</b><span>' + (ahora() - m.entrada_ms > 86400000 ? fmtFechaHora(m.entrada_ms) : fmtHora(m.entrada_ms)) + '</span></button>'; };
+const fotoSin = m => { const t = TIPO[m.tipo] || TIPO.otro; return '<button type="button" class="fsin" data-a="sc-es" data-id="' + h(m.id) + '"><span class="ph"' + (m.mini ? ' style="background-image:url(' + h(m.mini) + ')"' : m.foto_mini ? ' data-foto="' + h(m.foto_mini) + '"' : '') + '>' + (m.mini ? '' : t.ico) + '</span><b>' + h(m.conductor_nombre || t.txt) + '</b><span>' + (ahora() - m.entrada_ms > 86400000 ? fmtFechaHora(m.entrada_ms) : fmtHora(m.entrada_ms)) + '</span></button>'; };
 function grillaSin() {
   const q = SCQ.q.trim().toUpperCase(); const l = adentro().filter(m => !m.chapa && (!q || (String(m.conductor_nombre || '') + ' ' + String(m.descripcion || '') + ' ' + (TIPO[m.tipo] || TIPO.otro).txt + ' ' + String(m.conductor_ci || '')).toUpperCase().indexOf(q) >= 0)).sort((x, y) => y.entrada_ms - x.entrada_ms);
   const hoy = l.filter(m => ahora() - m.entrada_ms <= 86400000), viejos = l.filter(m => ahora() - m.entrada_ms > 86400000);
@@ -154,15 +154,46 @@ VISTAS.sinchapa = {
   html: a => {
     if (!a.sentido) return '<div class="stack loose"><h2>Sin chapa · ' + h(porton()) + '</h2><p class="lbl">¿Entra o sale?</p><button type="button" class="btn primary enorme" data-a="sc-sentido" data-v="entrada">ENTRA</button><button type="button" class="btn enorme" data-a="sc-sentido" data-v="salida">SALE</button></div>';
     if (a.sentido === 'entrada') return '<div class="stack loose"><h2>Entra sin chapa</h2><p class="lbl">¿Qué es?</p>' + tiposSin() + '</div>';
-    return '<div class="stack"><h2>Sale sin chapa</h2><p class="lbl">Toque la foto de quien está saliendo</p><input type="search" data-i="sc-q" placeholder="Buscar por nombre o color de la moto" aria-label="Buscar por nombre o color de la moto" value="' + h(SCQ.q) + '"><div id="sc-lista" class="stack">' + grillaSin() + '</div>' +
+    return '<div class="stack"><h2>Sale sin chapa</h2>' + biHtml() + '<p class="lbl">Toque la foto de quien está saliendo</p><input type="search" data-i="sc-q" placeholder="Buscar por nombre o color de la moto" aria-label="Buscar por nombre o color de la moto" value="' + h(SCQ.q) + '">'+'<div id="sc-lista" class="stack">' + grillaSin() + '</div>' +
       '<p class="lbl" style="margin-top:8px">No lo encuentra: registre la salida igual. ¿Qué es?</p>' + tiposSin() + '</div>';
   },
   alCambiar: a => { const c = $('#sc-lista'); if (a.sentido === 'salida' && c) c.innerHTML = grillaSin(); }
 };
 INP['sc-q'] = el => { SCQ.q = el.value; $('#sc-lista').innerHTML = grillaSin(); cargarFotos(); };
 ACC['sc-viejos'] = () => { SCQ.viejos = true; $('#sc-lista').innerHTML = grillaSin(); cargarFotos(); };
-ACC['sc-sentido'] = el => { SCQ.q = ''; SCQ.viejos = false; ir('sinchapa', { sentido: el.dataset.v }); };
-ACC['sc-tipo'] = el => { const a = vistaActual().args; if (a.sentido === 'entrada') ir('entrada', { sinChapa: true, tipo: el.dataset.v }); else ir('salidasin', { tipo: el.dataset.v }); };
+/* Al tocar SALE se saca la foto primero y la IA la compara mientras el portero mira la grilla: enseguida aparecen las parecidas y después se
+   confirman. Solo sugiere; nunca hace esperar, y la foto queda con la salida se encuentre o no la entrada. */
+let BI = null; // { sid, foto: {data, id}, mini, estado: 'elige' | 'confirma' | 'listo' | 'error', ids, conf: {id: {parecido, coincide}}, problema }
+const buscaIA = () => esPortero() && verMin(D.sv, '1.22.0');
+async function biSacar() {
+  const d = await sacarFoto('moto'); if (!d) return; const x = BI = { sid: nuevoId('s'), foto: { data: d, id: '', estado: 'ok' }, mini: '', estado: 'elige', ids: [], conf: {}, tipo: '', problema: '' };
+  achicar(d, 150, .5).then(m => { x.mini = m; if (SS && SS.foto === x.foto) SS.mini = m; }); if (SS && SS.tomada) { SS.foto = x.foto; SS.sid = x.sid; if ($('#blk-ss-foto')) $('#blk-ss-foto').outerHTML = bloqueSSFoto(); } biPintar(); if (!navigator.onLine) { x.estado = 'error'; x.problema = 'Sin señal: busque en las fotos.'; return biPintar(); }
+  try {
+    const chica = await achicar(d, 1200, .8); const r = await api({ accion: 'buscar_sin_chapa', paso: 1, sal_id: x.sid, imagen: chica || d }, { timeout: 45000 }); if (!r || !r.ok) throw new Error((r && r.error) || 'el servidor no respondió');
+    if (r.foto) { x.foto.id = r.foto; fotoGuardar(r.foto, d); } if (!r.ia) throw new Error('la IA no está disponible');
+    x.tipo = r.tipo || ''; if (r.foto_ok === false) { x.estado = 'error'; x.problema = 'La foto no sirve para comparar: ' + r.problema + '.'; return biPintar(x); }
+    x.ids = r.parecidas || []; if (!x.ids.length) { x.estado = 'listo'; return biPintar(x); } x.estado = 'confirma'; biPintar(x);
+    const q = await api({ accion: 'buscar_sin_chapa', paso: 2, sal_id: x.sid, foto: r.foto, ids: x.ids }, { timeout: 60000 }); if (!q || !q.ok || !q.ia) throw new Error('no se pudo confirmar');
+    (q.candidatos || []).forEach(c => { x.conf[c.id] = c; }); x.ids = (q.candidatos || []).map(c => c.id); x.estado = 'listo';
+  } catch (e) { x.estado = x.ids.length ? 'listo' : 'error'; x.problema = x.ids.length ? '' : 'La búsqueda automática no respondió: busque en las fotos.'; }
+  biPintar(x);
+}
+const PARECIDO = { alto: ['ok', 'Muy parecida'], medio: ['warn', 'Podría ser'] };
+function biHtml() {
+  const x = BI; if (!x) return '<div id="bi">' + (buscaIA() ? '<button type="button" class="btn primary" data-a="bi-foto">📷 Sacar la foto y buscar</button>' : '') + '</div>';
+  const l = x.ids.map(movPorId).filter(m => m && m.estado === 'adentro').slice(0, 3), busca = x.estado === 'elige' || x.estado === 'confirma';
+  const txt = x.estado === 'elige' ? '<span class="spin"></span> <b>Buscando las parecidas…</b>' : x.estado === 'confirma' ? '<span class="spin"></span> <b>Mirando los detalles…</b>' : x.estado === 'error' ? h(x.problema) : l.length ? '<b>' + (l.length === 1 ? 'Se parece a esta' : 'Se parece a estas') + '</b>' : '<b>Ninguna se parece lo suficiente.</b>';
+  const ficha = m => { const c = x.conf[m.id], p = c && PARECIDO[c.parecido]; return fotoSin(m).replace('<b>', (p ? '<span class="tag ' + p[0] + '">' + p[1] + '</span>' : '') + '<b>'); };
+  return '<div id="bi" class="card stack tight"><div class="bi-cab"><div class="ph" role="button" tabindex="0" aria-label="Ver la foto que sacó" data-a="ver-foto" data-src="' + h(x.foto.data) + '" style="background-image:url(' + h(x.foto.data) + ')"></div><div class="stack tight"><div role="status">' + txt + '</div>' + (vistaActual().nombre === 'salidasin' ? '' : '<button type="button" class="btn chico" data-a="bi-foto">Repetir la foto</button>') + '</div></div>' +
+    (l.length || busca ? '<div class="gsin' + (x.estado === 'confirma' ? ' dudando' : '') + '">' + (l.length ? l.map(ficha).join('') : '<span class="fsin hueco"></span>'.repeat(3)) + '</div>' : '') + '</div>';
+}
+function biPintar(x) { if (x && x !== BI) return; const e = $('#bi'); if (!e) return; const y = window.scrollY, h0 = e.offsetHeight, abajo = e.getBoundingClientRect().bottom < 60; e.outerHTML = biHtml(); cargarFotos();
+  if (abajo) { window.scrollTo(0, y + $('#bi').offsetHeight - h0); if (BI && BI.estado === 'listo' && BI.ids.length) toast('La búsqueda encontró ' + (BI.ids.length === 1 ? 'una parecida' : BI.ids.length + ' parecidas') + ': está arriba'); } } // la grilla no se mueve bajo el dedo
+ACC['bi-foto'] = () => { biSacar(); };
+/* Tocar una foto (sugerida o de la grilla) abre su salida, con la foto recién sacada. */
+ACC['sc-es'] = el => { const x = BI, id = el.dataset.id, m = movPorId(id); if (!m) return; const c = x && x.conf[id]; if (x) S = { id: id, personas: null, obs: '', doc: false, baul: false, docs: [], fx: { frente: x.foto }, tocado: false, ia: c ? c.parecido : '', coincide: c ? c.coincide : '', dela: x.foto }; ir('salida', { id: id }); };
+ACC['sc-sentido'] = el => { SCQ.q = ''; SCQ.viejos = false; BI = null; const v = el.dataset.v; ir('sinchapa', { sentido: v }); if (v === 'salida' && buscaIA()) biSacar(); };
+ACC['sc-tipo'] = el => { const a = vistaActual().args; if (a.sentido === 'entrada') ir('entrada', { sinChapa: true, tipo: el.dataset.v }); else ir('salidasin', { tipo: el.dataset.v, busqueda: !!BI }); };
 
 /* ---------- periódico ---------- */
 /* Los directores pasan con la chapa. Los demás periódicos que van en un vehículo con baúl sacan la foto del baúl abierto en cada paso. */
@@ -196,7 +227,8 @@ ACC['pe-registrar'] = async el => {
 async function pasoPeriodico(c, extra, reemplazando) {
   if (!exigirPorton()) return; clearTimeout(periodicoT);
   if (!(await conIdentidad('Registrar el paso del periódico'))) return;
-  if (ultimoPeriodico.chapa === c && Date.now() - ultimoPeriodico.t < 4000) return; // solo evita el doble toque ultimoPeriodico = { chapa: c, t: Date.now() };
+  if (ultimoPeriodico.chapa === c && Date.now() - ultimoPeriodico.t < 4000) return; // solo evita el doble toque
+  ultimoPeriodico = { chapa: c, t: Date.now() };
   const lista = chapaLista(c) || {}; const pid = nuevoId('p'); const sentido = abiertoPorChapa(c) ? 'salida' : 'entrada';
   const args = { tipo: 'periodico', chapa: c, sentido: sentido, pid: pid, quien: periodicoTxt(lista), hasta: lista.hasta || '', hora: ahora(), movId: '' };
   alEnviar[pid] = r => { args.sentido = r.sentido || args.sentido; args.movId = r.mov_id || ''; const v = vistaActual(); if (v && v.nombre === 'ok' && v.args === args) pintar(true); };
@@ -533,7 +565,7 @@ VISTAS.salida = {
     // Periódico: sale igual que entra, con un toque.
     if (m.periodico === 'si') return '<div class="stack">' + cabeceraMov(m) + relojMov(m) + fichaMov(m, false) + (esPortero() ? '<button type="button" class="btn primary big" data-a="s-periodico">Registrar la salida</button>' : '') + '</div>';
     const av = avisosDe(m); const exc = excedido(m), restr = restricto();
-    return '<div class="stack">' + cabeceraMov(m) + relojMov(m) +
+    return '<div class="stack">' + cabeceraMov(m) + relojMov(m) + compararHtml(m) +
       (av.length ? '<div class="card bad stack tight">' + av.map(x => '<div class="aviso">' + x + '</div>').join('') + '</div>' : '') + fichaMov(m, true) +
       (esPortero() ? '<h2 style="margin-top:6px">Registrar la salida · ' + h(porton()) + '</h2>' +
         (restr && !exc ? '<div class="card warn"><div class="aviso"><b>Alta seguridad:</b> foto de la cédula de cada persona que sale.</div></div>' : '') + bloqueSalida() +
@@ -545,6 +577,8 @@ VISTAS.salida = {
   alCambiar: a => { const m = movPorId(a.id); if (!m || m.estado !== 'adentro') pintar(true); },
   sucio: () => !!(S && S.tocado), limpiar: () => { S = null; }
 };
+/* Con la foto recién sacada: las dos fotos juntas, para que el portero confirme que es el mismo vehículo. */
+const compararHtml = m => { if (!S || !S.dela) return ''; const f = m.foto_vehiculo || m.foto_mini; return '<div class="card stack tight"><b>¿Es el mismo vehículo?</b><div class="bi-par"><figure><div class="ph" role="button" tabindex="0" aria-label="Ver la foto de la salida" data-a="ver-foto" data-src="' + h(S.dela.data) + '" style="background-image:url(' + h(S.dela.data) + ')"></div><figcaption>Sale ahora</figcaption></figure><figure><div class="ph" role="button" tabindex="0" aria-label="Ver la foto de la entrada" data-a="ver-foto" data-foto="' + h(f) + '"' + (m.mini ? ' style="background-image:url(' + h(m.mini) + ')"' : '') + '></div><figcaption>Al entrar · ' + fmtFechaHora(m.entrada_ms) + '</figcaption></figure></div>' + (S.coincide ? '<div><b>Coincide:</b> ' + h(S.coincide) + '</div>' : '') + '<button type="button" class="btn" data-a="volver">No es: volver a las fotos</button></div>'; };
 const pintarSal = () => { const e = $('#blk-sal'); if (e) e.outerHTML = bloqueSalida(); const f = $('#s-faltan'); if (f) f.innerHTML = ''; };
 ACC['s-mas'] = () => { S.personas = S.personas === null ? 1 : Math.min(99, S.personas + 1); pintarSal(); };
 ACC['s-menos'] = () => { S.personas = S.personas === null ? 0 : Math.max(0, S.personas - 1); pintarSal(); };
@@ -565,7 +599,7 @@ ACC['s-registrar'] = async el => {
   if (!(await confirmarDudosas(dud))) return;
   if (!exigirPorton()) return; el.disabled = true; if (!(await conIdentidad('Confirmar el registro'))) { el.disabled = false; return; }
   const sid = nuevoId('s'); const ms = ahora() - m.entrada_ms; const dif = m.periodico !== 'si' && m.personas && String(x.personas) !== String(m.personas);
-  const fotos = {}; const cuerpo = { sal_id: sid, id: m.id, chapa: m.chapa, personas_salida: x.personas, salida_obs: x.obs.trim(), revisado: [x.doc || todos ? 'documentos' : '', x.baul || x.fx.baul ? 'baul' : ''].filter(Boolean), porton: porton(), hora_tel_ms: Date.now(), foto_salida: '', foto_baul: '' };
+  const fotos = {}; const cuerpo = { sal_id: sid, id: m.id, chapa: m.chapa, personas_salida: x.personas, busqueda_ia: x.ia || undefined, salida_obs: x.obs.trim(), revisado: [x.doc || todos ? 'documentos' : '', x.baul || x.fx.baul ? 'baul' : ''].filter(Boolean), porton: porton(), hora_tel_ms: Date.now(), foto_salida: '', foto_baul: '' };
   if (todos) cuerpo.docs_salida = docsPayload('s', x.personas, fotos, 'sdoc');
   if (dud.length) cuerpo.ia_revision = 'Salida registrada igual con fotos dudosas · ' + dudTxt(dud);
   [['frente', 'salida'], ['baul', 'baul']].forEach(p => { const f = x.fx[p[0]]; if (!f) return; if (f.id) cuerpo['foto_' + p[1]] = f.id; else fotos[p[1]] = f.data; });
@@ -582,12 +616,13 @@ const bloqueSSFoto = () => { const f = SS.foto; return '<div id="blk-ss-foto" cl
 VISTAS.salidasin = {
   html: a => {
     if (!SS || SS.de !== a) SS = { de: a, sid: nuevoId('s'), chapa: a.chapa || '', conChapa: !!a.chapa, tipo: a.tipo || '', personas: null, obs: '', nombre: '', ci: '', doc: false, baul: false, foto: null, mini: '', docs: [], fx: {} };
+    if (a.busqueda && BI && SS.de === a && !SS.foto && !SS.tomada) { SS.sid = BI.sid; SS.foto = BI.foto; SS.mini = BI.mini; SS.tomada = true; } // la foto de la búsqueda sirve para esta salida
     const fase = enFase();
     return '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Salida sin entrada registrada · ' + h(porton()) + '</h2>' +
       (SS.conChapa ? '<div class="center"><span class="placa xl">' + h(fmtChapa(SS.chapa)) + '</span>' + banderaChapa(SS.chapa) + '</div>' : '<div class="center"><span class="placa sin" style="font-size:17px;padding:6px 14px">' + h((TIPO[SS.tipo] || TIPO.otro).txt) + ' sin chapa</span></div>') +
       (fase ? '<div class="card warn"><div class="aviso"><b>No figura adentro.</b> Estamos en fase de implementación: la salida se registra igual y no genera alerta. Anote quién es, para que el app lo reconozca la próxima vez.</div></div>'
             : '<div class="card bad"><div class="aviso"><b>No figura adentro: alguien entró sin registro.</b> Antes de abrir el portón, pida los documentos de todos, revise el baúl o la carga y pregunte por dónde y cuándo entró. Queda una alerta y se avisa a los directores.</div></div>') +
-      parecidasHtml(SS.conChapa ? SS.chapa : '') +
+      (a.busqueda && BI ? biHtml() : '') + parecidasHtml(SS.conChapa ? SS.chapa : '') +
       (SS.conChapa ? '<div class="stack tight"><span class="lbl">¿Qué vehículo es?</span><div class="chips">' + TIPOS_PER.map(t => '<button type="button" class="chip' + (SS.tipo === t[0] ? ' on' : '') + '" aria-pressed="' + (SS.tipo === t[0]) + '" data-a="ss-tipo" data-v="' + t[0] + '">' + t[1] + '</button>').join('') + '</div></div>' : '') +
       bloqueSSFoto() + bloqueSS() + (pideBaul(SS.tipo) ? slotHtml('baul', 'ss') : '') +
       '<div class="row"><label class="f"><span>Nº de cédula</span><input type="text" inputmode="numeric" data-i="ss" data-k="ci" maxlength="20" autocomplete="off" value="' + h(SS.ci) + '"></label><label class="f" style="flex:2 1 200px"><span>Nombre del conductor</span><input type="text" data-i="ss" data-k="nombre" maxlength="120" autocomplete="off" autocapitalize="words" value="' + h(SS.nombre) + '"></label></div>' +
