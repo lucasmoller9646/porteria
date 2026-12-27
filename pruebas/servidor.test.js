@@ -463,7 +463,7 @@ paso('foto de la chapa: se guarda, pasa al índice y el panel la entrega (o la �
   const uno = tk => E.post({ accion: 'buscar_sin_chapa', paso: 1, token: tk || P2, sal_id: id('s'), imagen: JPG }); const dos = (f, ids) => E.post({ accion: 'buscar_sin_chapa', paso: 2, token: P2, sal_id: id('s'), foto: f, ids });
   r1 = p1(); r = uno(); assert(r.ok && r.ia && r.parecidas.length === 0 && r.foto && llam.length === 1);
   const fch = llam[0].messages[0].content.filter(c => c.type === 'text' && /^Ficha/.test(c.text)).map(c => c.text); assert(!fch.some(t => /auto gris/.test(t)), 'un auto con chapa no se compara'); assert(fch.some(t => /chapa 272ABGR/.test(t)), 'una moto con chapa sí'); assert(/moto roja con baúl/.test(fch[0]), 'primero la más reciente sin chapa: ' + fch[0]);
-  const num = d => 1 + fch.findIndex(t => t.indexOf(d) >= 0); assert.strictEqual(llam[0].model, 'claude-haiku-5-5');
+  const num = d => 1 + fch.findIndex(t => t.indexOf(d) >= 0); assert.strictEqual(llam[0].model, 'claude-sonnet-5-6');
   r1 = p1([num('Star'), num('Sonic'), 999, num('Sonic'), 0]); r = uno(); assert.deepStrictEqual(r.parecidas, [a2.id, a1.id], 'sin repetidas ni inventadas'); const foto = r.foto;
   llam.length = 0; r2 = { candidatas: [{ n: 2, parecido: 'alto', coincide: 'dibujo de Sonic en el guardabarros' }, { n: 5, parecido: 'alto', coincide: 'inventada' }] }; r = dos(foto, [a2.id, a1.id, 'mnoexiste00001']);
   assert.strictEqual(llam[0].model, 'claude-sonnet-5-6'); assert.strictEqual(llam[0].messages[0].content.filter(c => c.type === 'image').length, 3, 'la de salida y dos finalistas'); assert.deepStrictEqual(r.candidatos, [{ id: a1.id, parecido: 'alto', coincide: 'dibujo de Sonic en el guardabarros' }], JSON.stringify(r.candidatos));
