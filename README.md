@@ -6,6 +6,10 @@ Sigue la misma receta de los otros apps de campo (Registro de manejo, Orden de c
 
 - **Versión**: app 1.4.0 · servidor 1.3.0 (Apps Script) · servidor 2.0.0 (Supabase, dentro del Ypoti Campo)
 
+## Servidor 1.22.1 (27/12/2026)
+
+- La comparación de fotos de la revisión de cada hora corre siempre fuera del candado: el portón no espera a la IA. Solo cada corrección entra al candado, uno o dos segundos.
+
 ## Novedades 1.22.0 · Sale sin chapa: la foto primero y la IA ayuda a encontrarlo (27/12/2026)
 
 - Al tocar **SALE** sin chapa se abre la cámara. Mientras el portero mira la grilla, la IA compara la foto con las de los que figuran adentro (sin chapa, y las motos con chapa) y muestra hasta tres parecidas; después las confirma con las fotos grandes («Muy parecida» / «Podría ser»). Tocar una abre su salida con las dos fotos juntas. Nunca hace esperar: se puede elegir de la grilla o registrar la salida igual, y la foto queda con la salida.

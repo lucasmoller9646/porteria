@@ -42,7 +42,7 @@
  * Actualización: pegar el archivo nuevo, guardar, ejecutar "instalar" (agrega hojas y columnas nuevas sin tocar los
  *   datos) y Implementar › Administrar implementaciones › lápiz › Versión "Nueva versión" › Implementar.
  */
-const VERSION = '1.22.0';
+const VERSION = '1.22.1';
 const CONFIG = {
   FOLDER_ID: '',           // vacío = se crea sola la carpeta CARPETA_NOMBRE en "Mi unidad" (el id queda en Propiedades)
   CARPETA_NOMBRE: 'Portería Arroyito-Azotey (base de datos)',
@@ -871,7 +871,7 @@ function revisionIA_(manual) {
     const x = iaTexto_(pregunta, IA_REV_ESQ_); res.revisados++;
     if (!x.o) { if (/ANTHROPIC_API_KEY/.test(x.error)) break; continue; }
     const o = x.o;
-    if (o.mismo && o.confianza === 'media' && (res.fotos = (res.fotos || 0) + 1) <= 2) { const f = fotosIguales_(v, pr.r, pr.tipo === 'A'); if (f) { o.confianza = 'alta'; o.explicacion = txt_(o.explicacion, 110) + ' · Las fotos coinciden: ' + f; } } // con la duda, deciden las fotos
+    if (o.mismo && o.confianza === 'media') (res.pendientes = res.pendientes || []).push({ tipo: pr.tipo, v: pr.v.id, r: pr.r.id, expl: txt_(o.explicacion, 110) }); // la duda la resuelven las fotos, fuera del candado
     hechos[clave] = (o.mismo ? 'si' : 'no') + ':' + o.confianza; const expl = txt_(o.explicacion, 200);
     if (!o.mismo || o.confianza === 'baja') continue;
     const uIA = { id: 'ia', nombre: 'Revisión IA' };
@@ -899,6 +899,16 @@ function fotosIguales_(v, r, esSalida) {
   const id = esSalida ? r.foto_salida : r.foto_vehiculo; if (!id || !v.foto_vehiculo) return '';
   try { const x = buscarConfirmar_(fotoB64_(id), [v], esSalida ? 'salida' : 'reingreso', Number(esSalida ? r.salida_ms : r.entrada_ms)); const c = (x.candidatos || [])[0]; return c && c.parecido === 'alto' ? c.coincide || 'mismo vehículo' : ''; } catch (e) { return ''; }
 }
+/** Vuelve a leer la planilla y corrige adentro del candado: lo único que puede hacer esperar al portón, uno o dos segundos por registro. */
+function corregirEnCandado_(fn) { return conCandado_(() => { Object.keys(TABLAS_).forEach(n => delete TABLAS_[n]); const ok = fn(); if (ok) { subirRev_(); proxPaso_(); } flushLog_(); return ok; }); }
+/** Pares que la revisión por texto dejó en confianza media: si las fotos coinciden con parecido alto, se corrigen. */
+function dudasPorFotos_(l) {
+  const u = { id: 'ia', nombre: 'Revisión IA' }; let n = 0;
+  l.slice(0, 6).forEach(d => { const v = vivoPorId_(d.v), m = buscarMov_(d.r); if (!v || !m) return; const f = fotosIguales_(v, m.fila, d.tipo === 'A'); if (!f) return;
+    if (corregirEnCandado_(() => { const w = vivoPorId_(d.v), k = buscarMov_(d.r); if (!w || w.estado !== 'adentro' || !k || k.fila.estado === 'anulado') return false; const nota = d.expl + ' · Las fotos coinciden: ' + f;
+      if (d.tipo === 'A') { if (Number(k.fila.entrada_ms)) return false; unirSalida_(u, { como: 'por la revisión de las fotos' }, k.fila, k.hoja, w, 'Revisión de la IA: ' + nota); } else cerrarPorReingreso_(u, w, k.fila, nota); return true; })) n++; });
+  return n;
+}
 /* ---------- revisión por las FOTOS (v1.22.0) ----------
    Para lo que entra o sale SIN CHAPA y sin cédula, que las reglas de arriba no pueden emparejar:
    A) una salida suelta con foto → la entrada abierta del mismo vehículo (se unen);
@@ -911,7 +921,7 @@ function revisionFotos_(aplicar, hasta) {
   const k = id => String(id).slice(0, 12), ver = t => { if (!aplicar) console.log(t); };
   const abiertos = leer_('vivo').filas.filter(v => v.estado === 'adentro' && !si_(v.periodico) && Number(v.entrada_ms) && v.foto_vehiculo);
   let regs = []; hojasMov_().slice(0, 2).forEach(n => { regs = regs.concat(leer_(n).filas.filter(r => r.estado !== 'anulado' && !si_(r.periodico) && (Number(r.salida_ms) || Number(r.entrada_ms)) >= ahora - 16 * DIA)); });
-  const cerrados = {}; const enCandado = fn => conCandado_(() => { Object.keys(TABLAS_).forEach(n => delete TABLAS_[n]); const ok = fn(); if (ok) { subirRev_(); proxPaso_(); } flushLog_(); return ok; });
+  const cerrados = {}, enCandado = corregirEnCandado_;
   const sueltas = regs.filter(r => /^s/.test(r.id) && r.estado === 'salio' && !Number(r.entrada_ms) && r.foto_salida && !r.chapa && !hechos[k(r.id)]).sort((x, y) => y.salida_ms - x.salida_ms);
   for (let i = 0; i < sueltas.length && Date.now() < hasta; i++) {
     const s = sueltas[i], ms = Number(s.salida_ms); const fichas = buscarFichas_(abiertos.filter(v => !cerrados[v.id] && Number(v.entrada_ms) < ms)); if (!fichas.length) { hechos[k(s.id)] = ahora; continue; }
@@ -967,7 +977,7 @@ function unirParesRevisados() {
 /** Disparador de cada hora (y función para correr a mano desde el editor). */
 function revisionIA() {
   const t0 = Date.now(); const r = conCandado_(() => { const x = revisionIA_(false); flushLog_(); return x; });
-  if (si_(parametros_().revision_fotos)) r.fotos = revisionFotos_(true, t0 + 270000); Logger.log(JSON.stringify(r)); return r;
+  if (si_(parametros_().revision_fotos)) { r.por_fotos = dudasPorFotos_(r.pendientes || []); r.fotos = revisionFotos_(true, t0 + 270000); } Logger.log(JSON.stringify(r)); return r;
 }
 function revisionIAAhora_(u, b) { exigirAdmin_(u); return conCandado_(() => { const r = revisionIA_(true); log_(u, 'revision_ia', '', JSON.stringify(r), b.appv); return Object.assign(estado_(u, b, true), { revision: r }); }); }
 function chapaCorregir_(u, b) {
