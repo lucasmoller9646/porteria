@@ -12,7 +12,7 @@ VISTAS.mas = {
   }
 };
 ACC.tema = () => { cfg.tema = cfg.tema === 'light' ? 'dark' : 'light'; guardarCfg(); document.documentElement.setAttribute('data-theme', cfg.tema); pintar(true); };
-ACC.salir = async () => { if (YC && window.YpotiCampo && window.YpotiCampo.inicio) { window.YpotiCampo.inicio(); return; } if (cola.length && !(await confirmar('Hay ' + cola.length + ' registro(s) sin enviar en este teléfono. Si cierra la sesión quedan guardados y se envían cuando vuelva a entrar con el mismo código. ¿Cerrar igual?', 'Cerrar sesión'))) return; VEH_IX = {}; ls.del('por.veh'); olvidarPer(); ses = null; ls.del('por.ses'); D = D_VACIO(); ls.del('por.datos'); serieDatos++; raiz('ingreso', {}); };
+ACC.salir = async () => { if (YC && window.YpotiCampo && window.YpotiCampo.inicio) { window.YpotiCampo.inicio(); return; } if (cola.length && !(await confirmar('Hay ' + cola.length + ' registro(s) sin enviar en este teléfono. Si cierra la sesión quedan guardados y se envían cuando vuelva a entrar con el mismo código. ¿Cerrar igual?', 'Cerrar sesión'))) return; VEH_IX = {}; ls.del('por.veh'); olvidarPer(); borrarCaras(); ses = null; ls.del('por.ses'); D = D_VACIO(); ls.del('por.datos'); serieDatos++; raiz('ingreso', {}); };
 ACC['ir-pendientes'] = () => ir('pendientes'); ACC['ir-usuarios'] = () => ir('usuarios'); ACC['ir-chapas'] = () => ir('chapas'); ACC['ir-parametros'] = () => ir('parametros'); ACC['ir-whatsapp'] = () => ir('whatsapp');
 VISTAS.pendientes = {
   html: () => '<div class="stack"><button type="button" class="back" data-a="volver">← Volver</button><h2>Pendientes de envío</h2><p class="hint">Lo que se registró sin señal queda guardado en este teléfono y se envía solo cuando vuelve la conexión.</p>' +

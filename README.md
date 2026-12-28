@@ -6,6 +6,16 @@ Sigue la misma receta de los otros apps de campo (Registro de manejo, Orden de c
 
 - **Versión**: app 1.4.0 · servidor 1.3.0 (Apps Script) · servidor 2.0.0 (Supabase, dentro del Ypoti Campo)
 
+## Novedades 1.23.0: credencial con QR para los funcionarios
+
+- **Autocadastro** (`registro/`): el funcionario abre el enlace que le manda la administración, elige su estancia y carga cédula, selfie, vehículo y chapa (si tiene). La IA avisa en el momento si una foto no sirve y llena el nombre y la cédula. Al terminar sale la credencial: fondo del color de la estancia, su marca, QR grande, nombre, cara y fecha.
+- **El QR recién vale cuando lo autorizan**: el administrador, o el visualizador de esa estancia, en la pestaña nueva «Periódicos». Hasta entonces el portero ve un aviso amarillo y puede registrar la entrada de siempre con los datos ya cargados.
+- **Portón**: «Leer el QR del funcionario» abre un lector que queda leyendo uno tras otro, también sin señal. Muestra la foto y registra la entrada o la salida como con un periódico. Sin el QR a mano se busca por el nombre. Auto y camioneta siguen pidiendo la foto del baúl.
+- **Periódicos**: autorizar, no autorizar, dar de baja, reactivar, corregir, volver a sacar la misma credencial y cambiar el QR (el anterior deja de valer).
+- **Servidor 1.23.0**: hoja `personas`, parámetro `registro_abierto`, propiedad `REGISTRO_CLAVE`. Después de pegar el código hay que correr `instalar` una vez. El código del QR no se guarda en claro: la planilla solo tiene su huella.
+- Pruebas: `node pruebas/credencial.test.js` (servidor) y `node pruebas/credencial_app.test.js` (de punta a punta, leyendo el QR con la cámara simulada).
+- `lector-qr.js` es jsQR 1.4.0 (Apache-2.0); el QR se dibuja con qrcode-generator 1.4.4 (MIT).
+
 ## Servidor 1.22.1 (27/12/2026)
 
 - La comparación de fotos de la revisión de cada hora corre siempre fuera del candado: el portón no espera a la IA. Solo cada corrección entra al candado, uno o dos segundos.

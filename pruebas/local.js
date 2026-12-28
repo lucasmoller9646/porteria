@@ -9,7 +9,7 @@ function levantar(opc) {
     const u = new URL(req.url, 'http://x');
     if (u.pathname === '/exec') { let b = ''; req.on('data', c => b += c); req.on('end', () => { let out; try { out = E.postCrudo(b); } catch (e) { out = JSON.stringify({ ok: false, interno: true, error: String(e.message) }); } if (opc.demora) return setTimeout(() => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(out); }, opc.demora); res.writeHead(200, { 'content-type': 'application/json' }); res.end(out); }); return; }
     if (u.pathname === '/config.json') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ endpoint: 'http://localhost:' + srv.address().port + '/exec' })); return; }
-    let p = u.pathname === '/' ? '/index.html' : u.pathname; const f = path.join(RAIZ, path.normalize(p)); if (f.indexOf(RAIZ) !== 0 || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end('no'); return; }
+    let p = u.pathname.endsWith('/') ? u.pathname + 'index.html' : u.pathname; const f = path.join(RAIZ, path.normalize(p)); if (f.indexOf(RAIZ) !== 0 || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end('no'); return; }
     res.writeHead(200, { 'content-type': TIPOS[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store' }); fs.createReadStream(f).pipe(res);
   });
   return new Promise(ok => srv.listen(opc.puerto || 0, () => ok({ E, srv, url: 'http://localhost:' + srv.address().port + '/' })));

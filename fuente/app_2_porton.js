@@ -28,7 +28,7 @@ const tarjetaMov = (m, opc) => {
   const lim = limiteMsDe(m);
   const tiempo = m.estado === 'adentro' ? '<span class="tiempo" data-t0="' + m.entrada_ms + '"' + (lim ? ' data-lim="' + lim + '"' : '') + '>' + fmtDur(ahora() - m.entrada_ms) + '</span>' : '<span class="tiempo muted">' + (m.estado === 'anulado' ? 'anulado' : m.salida_ms && m.entrada_ms ? fmtMin((m.salida_ms - m.entrada_ms) / 60000) : m.salida_ms ? 'salió ' + fmtHora(m.salida_ms) : '') + '</span>';
   const alertas = String(m.alertas || '').split(',').filter(Boolean).filter(x => (x !== 'paso_demora' && x !== 'tiempo_excedido') || !al);
-  const texto = per ? [m.motivo_detalle, m.conductor_nombre] : [m.conductor_nombre, m.motivo === dest ? '' : m.motivo, m.descripcion];
+  const texto = m.persona ? [m.conductor_nombre, String(m.motivo_detalle || '').split(' · ')[0]] : per ? [m.motivo_detalle, m.conductor_nombre] : [m.conductor_nombre, m.motivo === dest ? '' : m.motivo, m.descripcion];
   // La foto del vehículo acompaña la tarjeta: la miniatura va con la base viva y, en el historial, se trae cuando la tarjeta entra en pantalla.
   return '<div class="card mov tap ' + claseDestino(m) + (al ? ' alerta' : '') + (m._pend ? ' pend' : '') + '" data-a="' + (opc.accion || 'abrir-mov') + '" data-id="' + h(m.id) + '" role="button" tabindex="0">' +
     '<div class="mini"' + (m.mini ? ' style="background-image:url(' + h(m.mini) + ')"' : m.foto_mini ? ' data-foto="' + h(m.foto_mini) + '"' : '') + ' aria-hidden="true">' + (m.mini ? '' : t.ico) + '</div><div class="cuerpo">' +
