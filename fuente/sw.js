@@ -4,7 +4,7 @@
 const APP_VERSION = '__VERSION__';
 const PREFIJO = 'porteria-';
 const CACHE = PREFIJO + APP_VERSION;
-const FILES = ['./', './index.html', './manifest.webmanifest', './icono-192.png', './icono-512.png'];
+const FILES = ['./', './index.html', './manifest.webmanifest', './icono-192.png', './icono-512.png', './lector-qr.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 // Varios apps comparten el dominio (ypoti.com/apps/…): se borran solo las copias viejas de ESTE app.
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.indexOf(PREFIJO) === 0 && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
@@ -14,7 +14,7 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return; // fuentes y servidor: siempre a la red
-  if (/(sw\.js|config\.json)$/.test(url.pathname)) return;
+  if (/(sw\.js|config\.json)$/.test(url.pathname) || /\/registro(\/|$)/.test(url.pathname)) return; // la página de autocadastro es aparte: no se mezcla con la copia guardada del app
   const pagina = e.request.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('/index.html');
   if (pagina) {
     e.respondWith(deLaRed(e.request, 6000).then(r => { if (r && r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put('./index.html', copy)); } return r; })

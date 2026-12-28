@@ -45,6 +45,7 @@ function sugerencias(c) {
   if (c.length < 2) return '';
   const lista = chapaLista(c); let out = c.length >= 5 ? '<p class="hint pais">' + lineaPais(c) + '</p>' : '';
   if (lista && lista.tipo === 'periodico') out += '<div class="card ok"><b>Periódico' + (periodicoTxt(lista) ? ' · ' + h(periodicoTxt(lista)) : '') + '.</b> Pasa sin verificación' + (lista.hasta ? ' (vale hasta el ' + h(fmtFecha(lista.hasta)) + ')' : '') + '.</div>';
+  if (!lista && c.length >= 5) { const pc = perPorChapa(c); if (pc.length) out += '<h3>Tiene credencial: tocar para registrar el paso</h3>' + pc.map(perFila).join(''); }
   out += avisoVencida(c);
   const hay = adentro().filter(m => m.chapa && (m.chapa.indexOf(c) >= 0 || mismaChapa(m.chapa, c))).slice(0, 5);
   if (hay.length) out += '<h3>Está adentro: tocar para registrar la salida</h3>' + hay.map(m => tarjetaMov(m, { accion: 'abrir-salida' })).join('');
@@ -85,7 +86,7 @@ const ultimosPorton = () => { const p = porton(); const f = vivo().filter(m => m
 VISTAS.porton = {
   html: () => {
     if (!esPortero()) return '<div class="card">Esta pantalla es del portero de guardia.</div>';
-    return '<div class="stack loose"><div id="pb-alertas">' + bannerAlertas() + '</div>' +
+    return '<div class="stack loose"><div id="pb-alertas">' + bannerAlertas() + '</div>' + (verMin(D.sv, '1.23.0') ? '<button type="button" class="btn primary enorme stackb" data-a="leer-qr">▣ Leer el QR del funcionario<span class="sub">entra o sale con solo mostrar su credencial</span></button>' : '') +
       '<div class="card stack inicio"><label class="f"><span>Chapa del vehículo</span><input type="text" id="pc" class="chapa" data-i="pchapa" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="AAAA 123"></label>' +
       '<div id="pb-sug" class="stack tight"></div><button type="button" class="btn primary big" data-a="p-continuar" id="pb-cont">Continuar</button>' + (enFase() ? '<button type="button" class="btn stackb" data-a="p-sale-sin">Está SALIENDO sin entrada registrada<span class="sub">escriba la chapa y toque acá (vacío: sin chapa)</span></button>' : '') + '</div>' +
       '<button type="button" class="btn enorme stackb" data-a="p-sin-chapa">Registrar vehículo sin chapa<span class="sub">a pie, bicicleta, moto o máquina sin chapa</span></button></div>';
@@ -102,7 +103,7 @@ INP.pchapa = el => {
 };
 ACC['p-continuar'] = () => { const i = $('#pc'); const c = normChapa(i.value); if (c.length < 3) { toast('Escriba la chapa'); i.focus(); return; } clearTimeout(periodicoT); resolver(c); };
 /* Un periódico sale igual que entra: con la chapa alcanza, sin preguntas. */
-ACC['abrir-salida'] = el => { const m = movPorId(el.dataset.id); if (m && m.periodico === 'si' && m.chapa && esPortero() && m.estado === 'adentro') return irPeriodico(m.chapa); ir('salida', { id: el.dataset.id }); };
+ACC['abrir-salida'] = el => { const m = movPorId(el.dataset.id); if (m && m.persona && PER[m.persona] && perVale(PER[m.persona]) && esPortero() && m.estado === 'adentro') { if (exigirPorton()) perConfirmar(PER[m.persona]); return; } if (m && m.periodico === 'si' && m.chapa && !m.persona && esPortero() && m.estado === 'adentro') return irPeriodico(m.chapa); ir('salida', { id: el.dataset.id }); };
 /* Fase de implementación: muchos salen sin haber registrado la entrada. Con la chapa escrita se va directo a esa salida. */
 ACC['p-sale-sin'] = () => { if (!exigirPorton()) return; const c = normChapa(($('#pc') || {}).value); clearTimeout(periodicoT); if (c.length < 3) return ir('sinchapa', { sentido: 'salida' });
   const lista = chapaLista(c); if (lista && lista.tipo === 'periodico') return irPeriodico(c); const m = abiertoPorChapa(c); if (m) return ir('salida', { id: m.id }); ir('salidasin', { chapa: c }); };
@@ -127,6 +128,7 @@ function conocido(c) {
 function resolver(c) {
   if (!exigirPorton()) return;
   const lista = chapaLista(c); if (lista && lista.tipo === 'periodico') return irPeriodico(c);
+  const pc = perPorChapa(c); if (pc.length === 1) return perConfirmar(pc[0]); if (pc.length) { toast('Hay ' + pc.length + ' personas con esa chapa: toque a quien es'); return; }
   const m = abiertoPorChapa(c); if (m) return ir('salida', { id: m.id });
   irEntrada(c);
 }
@@ -584,7 +586,7 @@ ACC['s-mas'] = () => { S.personas = S.personas === null ? 1 : Math.min(99, S.per
 ACC['s-menos'] = () => { S.personas = S.personas === null ? 0 : Math.max(0, S.personas - 1); pintarSal(); };
 ACC['s-check'] = el => { S[el.dataset.k] = el.checked; };
 INP['s-obs'] = el => { S.obs = el.value; };
-ACC['s-periodico'] = () => { const m = S && movPorId(S.id); if (!m) return volver(); S = null; pasoPeriodico(m.chapa); };
+ACC['s-periodico'] = async () => { const m = S && movPorId(S.id); if (!m) return volver(); if (m.persona && PER[m.persona]) { if (!exigirPorton() || !(await conIdentidad('Registrar el paso del periódico'))) return; S = null; const f = await perPasar(PER[m.persona], 'salida', 'nombre'); return reemplazar('perpaso', { f: f }); } S = null; pasoPeriodico(m.chapa); };
 /* El app mandó a la salida porque la chapa figura adentro; si en realidad está entrando, faltó registrar su salida anterior. */
 ACC['s-es-entrada'] = () => { const m = S && movPorId(S.id); if (!m) return volver(); S = null; irEntrada(m.chapa, { reemplazar: true }); };
 ACC['s-registrar'] = async el => {

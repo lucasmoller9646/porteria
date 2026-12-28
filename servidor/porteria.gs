@@ -42,7 +42,7 @@
  * Actualización: pegar el archivo nuevo, guardar, ejecutar "instalar" (agrega hojas y columnas nuevas sin tocar los
  *   datos) y Implementar › Administrar implementaciones › lápiz › Versión "Nueva versión" › Implementar.
  */
-const VERSION = '1.22.1';
+const VERSION = '1.23.0';
 const CONFIG = {
   FOLDER_ID: '',           // vacío = se crea sola la carpeta CARPETA_NOMBRE en "Mi unidad" (el id queda en Propiedades)
   CARPETA_NOMBRE: 'Portería Arroyito-Azotey (base de datos)',
@@ -66,7 +66,7 @@ const COLS_MOV = ['id', 'estado', 'periodico', 'fecha', 'entrada_en', 'chapa', '
   'otras_personas', 'personas', 'carga', 'carga_detalle', 'entrada_ms', 'entrada_por', 'entrada_por_id', 'entrada_hora_tel', 'entrada_recibida_en',
   'foto_vehiculo', 'foto_ci', 'foto_carga', 'salida_en', 'salida_ms', 'salida_por', 'salida_por_id', 'personas_salida', 'salida_obs', 'revisado',
   'foto_salida', 'minutos', 'alerta_paso_en', 'anulado_por', 'anulado_motivo', 'actualizado_en', 'app_version', 'reingreso', 'foto_mini',
-  'acompanantes', 'docs_salida', 'foto_baul', 'limite_min', 'protocolo', 'chapa_pais', 'chapa_corregida', 'ia_revision', 'foto_chapa'];
+  'acompanantes', 'docs_salida', 'foto_baul', 'limite_min', 'protocolo', 'chapa_pais', 'chapa_corregida', 'ia_revision', 'foto_chapa', 'persona'];
 const LIVIANAS = 14;
 const CAB = {
   usuarios: ['id', 'nombre', 'rol', 'telefono', 'idioma', 'estancias', 'avisos', 'porton', 'token', 'token_hash', 'token_pista', 'activo', 'nota', 'creado_en', 'creado_por', 'ultimo_acceso'],
@@ -74,6 +74,9 @@ const CAB = {
   chapas: ['chapa', 'tipo', 'categoria', 'titular', 'estancia', 'hasta', 'nota', 'activo', 'agregado_por', 'agregado_en', 'vehiculo'],
   vehiculos: ['chapa', 'visitas', 'primera_vez', 'ultima_entrada', 'ultimo_destino', 'ultimo_motivo', 'ultimo_tipo', 'ultimo_conductor', 'ultima_ci', 'ultima_descripcion', 'ultimo_sentido', 'ultima_foto_ci',
     'ultimo_detalle', 'ultimas_otras', 'ultima_carga', 'ultima_carga_detalle', 'ultima_foto_mini', 'ultima_foto_vehiculo', 'ultima_ms', 'actualizado_ms', 'ultima_foto_chapa'],
+  // Credenciales con QR (1.23): cada persona se registra sola y pasa como periódica cuando la autorizan. El código del QR no se guarda: sale del SECRETO.
+  personas: ['id', 'estado', 'nombre', 'ci', 'estancia', 'cargo', 'telefono', 'tipo', 'chapa', 'descripcion', 'hasta', 'foto_rostro', 'foto_ci', 'foto_vehiculo', 'foto_mini', 'qr_v', 'codigo_hash', 'rid_hash', 'aviso',
+    'creado_en', 'autorizado_por', 'autorizado_en', 'baja_por', 'baja_en', 'baja_ms', 'motivo', 'actualizado_ms'],
   parametros: ['clave', 'valor', 'descripcion'],
   whatsapp: ['fecha', 'mov_id', 'evento', 'clave', 'para', 'numero', 'idioma', 'modelo', 'vars', 'estado', 'intentos', 'wamid', 'error', 'enviado_en'],
   log: ['fecha', 'usuario_id', 'usuario', 'accion', 'ref', 'detalle', 'app_version']
@@ -89,6 +92,7 @@ const PARAMETROS_INICIALES = [
   ['aviso_paso', 'si', 'WhatsApp a todos cuando un vehículo de paso supera el límite'],
   ['aviso_novedades', 'si', 'WhatsApp por novedades: tiempo límite superado, personas que no coinciden, salida sin entrada, chapa en observación'],
   ['aviso_salidas', 'no', 'WhatsApp a los directores de la estancia también en cada salida'],
+  ['registro_abierto', 'si', 'Autocadastro: el enlace para que los funcionarios carguen sus datos y saquen su credencial con QR está abierto'],
   ['retencion_ci_dias', '0', 'Días que se guardan las fotos de las cédulas (0 = no se borran)'],
   ['revision_ia', 'si', 'Revisión de registros por la IA cada hora: busca entradas sin salida que en realidad salieron (chapa mal escrita, salida suelta, la misma persona volvió a entrar)'],
   ['revision_fotos', 'no', 'Revisión por las fotos cada hora: une las salidas sin chapa con su entrada y cierra las motos sin chapa que volvieron a entrar'],
@@ -113,6 +117,7 @@ function despachar_(b) {
   const a = String(b.accion || '');
   if (a === 'ping') return { ok: true, v: VERSION, hora: Date.now() };
   if (a === 'sso') return ssoYpotiCampo_(b);
+  if (/^registro_(info|foto|enviar|estado)$/.test(a)) return registroPublico_(a, b); // página de autocadastro: sin sesión, con la clave del enlace
   const u = sesion_(b);
   switch (a) {
     case 'entrar': return entrar_(u, b);
@@ -123,6 +128,13 @@ function despachar_(b) {
     case 'salida': return salida_(u, b);
     case 'paso_periodico': return pasoPeriodico_(u, b);
     case 'periodico_corregir': return periodicoCorregir_(u, b);
+    case 'paso_persona': return pasoPersona_(u, b);
+    case 'persona_no_es': return personaNoEs_(u, b);
+    case 'persona_vehiculo': return personaVehiculo_(u, b);
+    case 'fotos': return fotos_(u, b);
+    case 'persona': return personaGestion_(u, b);
+    case 'credencial': return credencial_(u, b);
+    case 'registro_enlace': return registroEnlace_(u, b);
     case 'chapa_corregir': return chapaCorregir_(u, b);
     case 'vehiculo': return vehiculo_(u, b);
     case 'historial': return historial_(u, b);
@@ -322,6 +334,7 @@ function estado_(u, b, forzar) {
   const p = parametros_(); base.params = { limite_paso_min: limitePaso_(), limite_camion_min: limiteCamion_(p), limites: limites_(p), modo_restricto: si_(p.modo_restricto), baul_obligatorio: p.baul_obligatorio === undefined || p.baul_obligatorio === '' ? true : si_(p.baul_obligatorio), fase_implementacion: si_(p.fase_implementacion), todos: esAdmin_(u) ? p : undefined };
   base.config = { estancias: CONFIG.ESTANCIAS, paso: CONFIG.PASO, portones: CONFIG.PORTONES, categorias: CONFIG.CATEGORIAS, motivos: CONFIG.MOTIVOS, hoy: dia_(Date.now()), ia: !!prop_('ANTHROPIC_API_KEY') };
   // Vehículos conocidos: el teléfono guarda el índice y decide solo, sin esperar al servidor. Va solo lo que cambió desde la última vez.
+  base.per = personasPub_(u, Number(b.pd) || 0);
   if (u.rol === 'portero') { const vd = Number(b.vd) || 0; base.veh = leer_('vehiculos').filas.filter(x => (Number(x.actualizado_ms) || 1) > vd).sort((a, c) => (Number(c.actualizado_ms) || 1) - (Number(a.actualizado_ms) || 1)).slice(0, 3000).map(vehPub_); }
   return base;
 }
@@ -374,7 +387,7 @@ function agregarAlerta_(v, a) { const l = lista_(v.alertas); if (l.indexOf(a) < 
 function guardarFoto_(movId, clase, dataUrl) {
   const m = /^data:(image\/jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
   exigir_(m && m[2].length < 4000000, 'foto inválida o demasiado grande');
-  exigir_(idValido_(movId) && /^(chapa|vehiculo|ci|carga|salida|mini|baul|rostro|s?doc\d{1,2})$/.test(clase), 'foto sin referencia');
+  exigir_(idValido_(movId) && /^(chapa|vehiculo|ci|carga|salida|mini|baul|rostro|per(ci|rostro|vehiculo|mini)|s?doc\d{1,2})$/.test(clase), 'foto sin referencia');
   const ahora = Date.now(); const dir = subcarpeta_(subcarpeta_(subcarpeta_(carpeta_(), 'fotos'), Utilities.formatDate(new Date(ahora), CONFIG.ZONA, 'yyyy-MM')), Utilities.formatDate(new Date(ahora), CONFIG.ZONA, 'dd'));
   const f = dir.createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), 'image/jpeg', 'por_' + movId + '_' + clase + '.jpg'));
   f.setDescription('porteria'); return f.getId();
@@ -393,6 +406,9 @@ function foto_(u, b) {
   return { ok: true, id: id, imagen: 'data:image/jpeg;base64,' + Utilities.base64Encode(f.getBlob().getBytes()) };
 }
 
+/** Varias fotos chicas juntas: las caras de las credenciales, para que el teléfono del portero las tenga guardadas. */
+function fotos_(u, b) { const r = {}; lista_(b.ids).slice(0, 12).forEach(id => { try { r[id] = foto_(u, { id: id }).imagen; } catch (e) { r[id] = ''; } }); return { ok: true, fotos: r }; }
+
 /* ---------- IA: lee la chapa y la cédula ---------- */
 const PAISES_CHAPA = ['PY', 'BR', 'AR', 'UY', 'BO', 'CL', 'PE', 'CO', 'EC', 'VE', 'MX', 'otro'];
 const IA_PROMPT = {
@@ -404,9 +420,10 @@ const IA_PROMPT = {
   vehiculo: 'Revise primero si la foto sirve para registrar quién entra: "foto_ok" en false si no se ve un vehículo ni una persona, si está muy oscura, movida o tapada, o si el vehículo está tan lejos o tan de costado que no se lo puede identificar; "problema" con qué está mal (vacío si está bien). No marque la foto como mala solo porque la chapa no se lee: la chapa tiene su propia foto de cerca. La foto fue tomada en la portería de una estancia en Paraguay y muestra un vehículo (auto, camioneta, camión, moto, bicicleta, tractor) o una persona a pie que quiere pasar. Lea la chapa (matrícula). Formatos habituales: Paraguay Mercosur 4 letras + 3 números (AAAA 123), Paraguay anterior 3 letras + 3 números (ABC 123), motos 3 números + 4 letras (123 AAAA); también puede ser de Brasil (ABC1D23 o ABC1234) o de Argentina (AB 123 CD). Si la chapa no se ve o no se lee con seguridad, no invente: use null. Diga también de qué país es la chapa (código de dos letras: PY, BR, AR, UY, BO, CL, PE, CO, EC, VE, MX; "otro" si es de otro país; "ninguno" si no hay chapa o no se ve): las chapas del Mercosur traen el nombre del país y la bandera; las antiguas, el nombre del país o de la ciudad o el departamento. Cuente las personas que se ven dentro o sobre el vehículo. Responda SOLO con JSON, sin texto alrededor: {"chapa": "letras y números sin espacios ni guiones, o null", "tipo": "auto" | "camioneta" | "camion" | "moto" | "bicicleta" | "a_pie" | "tractor" | "otro", "descripcion": "marca, modelo y color en pocas palabras", "personas_visibles": número o null, "confianza": "alta" | "media" | "baja", "foto_ok": true | false, "problema": "vacío si la foto sirve"}',
   ci: 'Revise primero si la foto es de un documento de identidad (cédula, licencia o pasaporte) y si se lee: "foto_ok" en false si no es un documento, si está cortado, muy movido, oscuro o con reflejos que no dejan leer, y "problema" con qué está mal. La foto muestra un documento de identidad presentado en una portería (normalmente la cédula de identidad civil de Paraguay; puede ser de otro país, una licencia de conducir o un pasaporte). Transcriba exactamente lo impreso, sin corregir ni completar. Si un dato no se lee con seguridad, use null. Responda SOLO con JSON, sin texto alrededor: {"tipo_documento": "cedula_py" | "cedula_extranjera" | "licencia" | "pasaporte" | "otro", "numero": "número del documento, sin puntos ni espacios", "nombres": "nombres", "apellidos": "apellidos", "nacimiento": "AAAA-MM-DD o null", "vencimiento": "AAAA-MM-DD o null", "confianza": "alta" | "media" | "baja", "foto_ok": true | false, "problema": "vacío si la foto sirve"}'
 };
+IA_PROMPT.selfie = 'La foto se la sacó la propia persona para su credencial de ingreso a una estancia en Paraguay. Revise solo si sirve como foto de credencial: tiene que verse UNA cara, de frente, reconocible, con buena luz. NO sirve si no hay cara, si hay más de una persona en primer plano, si está de costado, tapada (casco, barbijo, lentes oscuros, gorra que tapa los ojos), muy oscura, movida, muy lejos, o si es la foto de otra foto, de un documento o de una pantalla. No diga quién es ni describa rasgos personales. Responda SOLO con JSON: {"foto_ok": true | false, "problema": "si no sirve, qué está mal en pocas palabras; vacío si está bien", "contenido": ""}';
 const IA_REV_ = { type: 'object', additionalProperties: false, required: ['foto_ok', 'problema', 'contenido'], properties: { foto_ok: { type: 'boolean' }, problema: { type: 'string' }, contenido: { type: 'string' } } };
 const IA_ESQUEMA = {
-  baul: IA_REV_, frente: IA_REV_, rostro: IA_REV_, carga: IA_REV_,
+  baul: IA_REV_, frente: IA_REV_, rostro: IA_REV_, selfie: IA_REV_, carga: IA_REV_,
   chapa: { type: 'object', additionalProperties: false, required: ['foto_ok', 'problema', 'chapa', 'pais', 'confianza'], properties: { foto_ok: { type: 'boolean' }, problema: { type: 'string' }, chapa: { type: 'string', description: 'letras y números sin espacios; vacío si no se lee con seguridad' }, pais: { type: 'string', enum: ['PY', 'BR', 'AR', 'UY', 'BO', 'CL', 'PE', 'CO', 'EC', 'VE', 'MX', 'otro', 'ninguno'] }, confianza: { type: 'string', enum: ['alta', 'media', 'baja'] } } },
   vehiculo: { type: 'object', additionalProperties: false, required: ['chapa', 'pais', 'tipo', 'descripcion', 'personas_visibles', 'confianza', 'foto_ok', 'problema'], properties: { foto_ok: { type: 'boolean' }, problema: { type: 'string' }, chapa: { type: 'string', description: 'letras y números sin espacios; vacío si no se lee con seguridad' }, pais: { type: 'string', enum: ['PY', 'BR', 'AR', 'UY', 'BO', 'CL', 'PE', 'CO', 'EC', 'VE', 'MX', 'otro', 'ninguno'], description: 'país de la chapa' }, tipo: { type: 'string', enum: ['auto', 'camioneta', 'camion', 'moto', 'bicicleta', 'a_pie', 'tractor', 'otro'] }, descripcion: { type: 'string' }, personas_visibles: { type: 'integer', description: '-1 si no se puede contar' }, confianza: { type: 'string', enum: ['alta', 'media', 'baja'] } } },
   ci: { type: 'object', additionalProperties: false, required: ['tipo_documento', 'numero', 'nombres', 'apellidos', 'nacimiento', 'vencimiento', 'confianza', 'foto_ok', 'problema'], properties: { foto_ok: { type: 'boolean' }, problema: { type: 'string' }, tipo_documento: { type: 'string', enum: ['cedula_py', 'cedula_extranjera', 'licencia', 'pasaporte', 'otro'] }, numero: { type: 'string' }, nombres: { type: 'string' }, apellidos: { type: 'string' }, nacimiento: { type: 'string', description: 'AAAA-MM-DD o vacío' }, vencimiento: { type: 'string', description: 'AAAA-MM-DD o vacío' }, confianza: { type: 'string', enum: ['alta', 'media', 'baja'] } } }
@@ -726,6 +743,7 @@ function periodicoCorregir_(u, b) {
       const ms = Number(v.salida_ms) || Date.now();
       v.salida_obs = 'Sin salida registrada (corregido por el portero)'; agregarAlerta_(v, 'sin_salida'); guardarMov_(v);
       const n = { id: nuevoId_('p'), estado: 'adentro', periodico: 'si', fecha: dia_(ms), entrada_en: iso_(ms), chapa: v.chapa, conductor_nombre: v.conductor_nombre, destino: v.destino || '', motivo: 'Periódico', motivo_detalle: v.motivo_detalle || '', descripcion: v.descripcion || '', tipo: v.tipo || 'camioneta', entrada_porton: porton, salida_porton: '', alertas: '', entrada_ms: String(ms), entrada_por: u.nombre, entrada_por_id: u.id, entrada_recibida_en: iso_(Date.now()) };
+      if (v.persona) ['persona', 'conductor_ci', 'sin_chapa', 'foto_ci', 'foto_vehiculo', 'foto_mini', 'personas', 'otras_personas'].forEach(k => { n[k] = v[k] || ''; });
       nuevaFila_(n, ''); subirRev_(); log_(u, 'periodico_corregir', n.id, v.chapa + ' → entrada', b.appv);
       return Object.assign(estado_(u, b, true), { mov_id: n.id, sentido: 'entrada' });
     }
@@ -736,6 +754,163 @@ function periodicoCorregir_(u, b) {
       return Object.assign(estado_(u, b, true), { mov_id: v.id, sentido: 'salida' });
     }
     return Object.assign(estado_(u, b, true), { mov_id: v.id, sentido: sentido });
+  });
+}
+
+
+/* ================= credenciales con QR (v1.23.0) =================
+   El funcionario abre el enlace de autocadastro, carga sus datos y sus fotos, y en el momento tiene su credencial con el QR. El QR
+   recién deja pasar como periódico cuando la autoriza el administrador o el visualizador de esa estancia. En el portón, leer el QR
+   es lo mismo que escribir la chapa de un periódico.
+   El código del QR sale del SECRETO del servidor (HMAC del id y del número de versión): no queda escrito en la planilla, y por eso se
+   puede volver a dibujar la misma credencial cuando la persona la pierde. "QR nuevo" sube la versión y el anterior deja de valer. */
+const PER_ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function codigoPersona_(p) { const b = Utilities.computeHmacSha256Signature('credencial|' + p.id + '|' + (p.qr_v || '1'), secreto_()); let s = ''; for (let i = 0; i < 12; i++) s += PER_ALFABETO[(b[i] & 255) % 32]; return 'YP:' + s; }
+function sha_(t) { return hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(t))); }
+function hashCodigo_(c) { return sha_('qr|' + String(c || '').toUpperCase().replace(/^YP:/, '').replace(/[^A-Z0-9]/g, '')).slice(0, 20); }
+function vePersona_(u, estancia) { return esAdmin_(u) || (u.rol === 'visor' && lista_(u.estancias).some(e => e === '*' || e === estancia)); }
+function personaPorId_(id) { return leer_('personas').filas.filter(x => x.id === id)[0] || null; }
+function guardarPersona_(p) { p.actualizado_ms = String(Date.now()); escribir_('personas', p); }
+/** Lo que cambió desde la última vez. El portero recibe a todos (con la huella del código, para leer el QR sin señal); el visualizador, solo a los de su estancia. */
+function personasPub_(u, desde) {
+  return leer_('personas').filas.filter(x => x.id && (Number(x.actualizado_ms) || 1) > desde).map(x => {
+    const o = { i: x.id, e: x.estado, n: x.nombre, c: x.ci, es: x.estancia, cg: x.cargo, t: x.tipo, ch: x.chapa, d: x.descripcion, h: String(x.hasta || '').slice(0, 10), fm: x.foto_mini, fv: x.foto_vehiculo, fc: x.foto_ci, mo: x.motivo, am: Number(x.actualizado_ms) || 1 };
+    if (u.rol === 'portero') { o.q = x.codigo_hash; return o; }
+    if (!vePersona_(u, x.estancia)) return { i: x.id, x: 1, am: o.am };
+    return Object.assign(o, { fr: x.foto_rostro, te: x.telefono, av: x.aviso, cr: x.creado_en, ap: x.autorizado_por, ae: x.autorizado_en, bp: x.baja_por, be: x.baja_en });
+  });
+}
+/* ---------- autocadastro: página pública, con la clave del enlace ---------- */
+function claveRegistro_() { let k = prop_('REGISTRO_CLAVE'); if (!k) { k = tokenNuevo_().replace(/-/g, '').slice(0, 10); setProp_('REGISTRO_CLAVE', k); } return k; }
+/** Tope por hora: el enlace es público y cada foto cuesta una lectura de la IA. */
+function cupo_(clave, max) { const c = cache_(); if (!c) return; const k = 'cupo_' + clave + '_' + Math.floor(Date.now() / 3600000); const n = Number(c.get(k)) || 0; exigir_(n < max, 'Hay demasiados intentos en este momento: pruebe de nuevo en una hora'); try { c.put(k, String(n + 1), 3700); } catch (e) {} }
+function registroPublico_(a, b) {
+  if (a === 'registro_estado') { cupo_('estado', 1500); const h = hashCodigo_(b.codigo); const p = leer_('personas').filas.filter(x => x.codigo_hash === h)[0]; if (!p) return { ok: true, estado: 'desconocida' }; const venc = p.estado === 'activo' && p.hasta && p.hasta < dia_(Date.now()); return { ok: true, estado: venc ? 'vencida' : p.estado, estancia: p.estancia }; }
+  exigir_(prop_('REGISTRO_CLAVE') && normToken_(b.k) === prop_('REGISTRO_CLAVE'), 'Este enlace ya no vale. Pida uno nuevo en la administración de su estancia.');
+  exigir_(si_(parametros_().registro_abierto), 'El registro está cerrado en este momento. Consulte en la administración de su estancia.');
+  if (a === 'registro_info') return { ok: true, estancias: CONFIG.ESTANCIAS, ia: !!prop_('ANTHROPIC_API_KEY') };
+  const rid = String(b.rid || ''); exigir_(/^r[0-9a-f]{18,40}$/.test(rid), 'registro sin identificador'); const rh = sha_('rid|' + rid).slice(0, 24);
+  return a === 'registro_foto' ? registroFoto_(rh, b) : registroEnviar_(rh, b);
+}
+function registroFotoGuardar_(rh, clase, imagen) {
+  exigir_(String(imagen || '').length < 1800000, 'La foto es demasiado grande: sáquela de nuevo');
+  const id = guardarFoto_('reg' + rh.slice(0, 16), 'per' + clase, imagen); const c = cache_(); if (c) try { c.put('rf_' + rh + '_' + clase, id, 21600); } catch (e) {} return id;
+}
+function registroFoto_(rh, b) {
+  const clase = String(b.clase || ''); exigir_(['ci', 'rostro', 'vehiculo'].indexOf(clase) >= 0, 'foto desconocida');
+  cupo_('fotos', 700); cupo_('f_' + rh, 24);
+  registroFotoGuardar_(rh, clase, b.imagen); const r = { ok: true, ia: false };
+  if (!prop_('ANTHROPIC_API_KEY')) return r;
+  const x = iaLeer_(clase === 'rostro' ? 'selfie' : clase, String(b.imagen).replace(/^data:image\/jpeg;base64,/, '')); if (!x.o) { console.error('registro_foto ' + clase + ': ' + x.error); return r; }
+  const o = x.o, nulo = v => v === null || v === undefined || /^(null|ninguno|no se lee|n\/a)$/i.test(String(v).trim()) ? '' : v;
+  r.ia = true; r.foto_ok = o.foto_ok !== false; r.problema = r.foto_ok ? '' : txt_(o.problema, 140) || 'la foto no sirve';
+  if (clase === 'ci') { r.numero = String(nulo(o.numero)).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20); r.nombre = txt_([nulo(o.nombres), nulo(o.apellidos)].filter(Boolean).join(' '), 120); }
+  if (clase === 'vehiculo') { r.chapa = normChapa_(nulo(o.chapa)); r.tipo = o.tipo === 'tractor' ? 'maquinaria' : CONFIG.TIPOS.indexOf(o.tipo) >= 0 ? o.tipo : ''; r.descripcion = txt_(nulo(o.descripcion), 80); }
+  const c = cache_(); if (c) try { c.put('rl_' + rh + '_' + clase, JSON.stringify({ ok: r.foto_ok, p: r.problema, n: r.numero || '', ch: r.chapa || '' }), 21600); } catch (e) {}
+  return r;
+}
+function registroEnviar_(rh, b) {
+  const d = b.datos || {}, c = cache_(); const nombre = txt_(d.nombre, 80), ci = String(d.ci || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20), tipo = CONFIG.TIPOS.indexOf(d.tipo) >= 0 ? d.tipo : '';
+  exigir_(CONFIG.ESTANCIAS.indexOf(d.estancia) >= 0, 'Falta elegir la estancia donde trabaja'); exigir_(nombre.length >= 5 && /\s/.test(nombre), 'Falta el nombre y el apellido'); exigir_(ci.length >= 5, 'Falta el número de cédula'); exigir_(tipo, 'Falta decir en qué viene');
+  exigir_(si_(d.acepta), 'Falta aceptar el uso de los datos');
+  const ya = leer_('personas').filas.filter(x => x.rid_hash === rh)[0]; if (ya) return registroListo_(ya);
+  cupo_('envios', 150); const chapa = tipo === 'a_pie' || tipo === 'bicicleta' ? '' : normChapa_(d.chapa); const conVeh = tipo !== 'a_pie';
+  const fotos = {}, faltan = []; ['ci', 'rostro'].concat(conVeh ? ['vehiculo'] : []).forEach(k => { const id = (c && c.get('rf_' + rh + '_' + k)) || ''; if (id) fotos[k] = id; else if (b.fotos && b.fotos[k]) fotos[k] = registroFotoGuardar_(rh, k, b.fotos[k]); else faltan.push(k); });
+  if (faltan.length) return { ok: false, faltan: faltan, error: 'Faltan fotos' };
+  exigir_(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{100,40000}$/.test(String(b.mini || '')), 'Falta la foto de la cara'); const mini = guardarFoto_('reg' + rh.slice(0, 16), 'permini', b.mini);
+  const lei = k => { try { return JSON.parse((c && c.get('rl_' + rh + '_' + k)) || 'null'); } catch (e) { return null; } }; const lc = lei('ci'), lr = lei('rostro'), lv = lei('vehiculo');
+  return conCandado_(() => {
+    delete TABLAS_.personas; const t = leer_('personas').filas; const otra = t.filter(x => x.rid_hash === rh)[0]; if (otra) return registroListo_(otra);
+    const av = []; const igual = t.filter(x => x.ci === ci && (x.estado === 'activo' || x.estado === 'pendiente'))[0];
+    if (igual) av.push('Ya hay una credencial ' + (igual.estado === 'activo' ? 'activa' : 'por autorizar') + ' con esta cédula, a nombre de ' + igual.nombre + ' (' + igual.estancia + ')');
+    if (lc && lc.n && lc.n !== ci) av.push('En la foto de la cédula se lee ' + lc.n + ' y escribió ' + ci);
+    if (lc && lc.ok === false) av.push('Foto de la cédula: ' + lc.p); if (lr && lr.ok === false) av.push('Foto de la cara: ' + lr.p); if (lv && lv.ok === false) av.push('Foto del vehículo: ' + lv.p);
+    if (lv && lv.ch && chapa && !mismaChapa_(lv.ch, chapa)) av.push('En la foto del vehículo se lee ' + fmtChapa_(lv.ch) + ' y escribió ' + fmtChapa_(chapa)); if (lv && lv.ch && !chapa) av.push('Dijo que no tiene chapa, pero en la foto se lee ' + fmtChapa_(lv.ch));
+    const p = { id: nuevoId_('c'), estado: 'pendiente', nombre: nombre, ci: ci, estancia: d.estancia, cargo: txt_(d.cargo, 40), telefono: telefono_(d.telefono).slice(0, 15), tipo: tipo, chapa: chapa, descripcion: txt_(d.descripcion, 80), hasta: '', foto_rostro: fotos.rostro, foto_ci: fotos.ci, foto_vehiculo: fotos.vehiculo || '', foto_mini: mini, qr_v: '1', rid_hash: rh, aviso: txt_(av.join('. '), 500), creado_en: iso_(Date.now()), actualizado_ms: String(Date.now()) };
+    p.codigo_hash = hashCodigo_(codigoPersona_(p)); agregar_('personas', p); subirRev_(); log_(null, 'registro', p.id, nombre + ' · ' + d.estancia, '');
+    return registroListo_(p);
+  });
+}
+function registroListo_(p) { return { ok: true, codigo: codigoPersona_(p), nombre: p.nombre, estancia: p.estancia, cargo: p.cargo, fecha: String(p.creado_en).slice(0, 10), estado: p.estado }; }
+/* ---------- gestión: administrador y visualizador de la estancia ---------- */
+function registroEnlace_(u, b) {
+  exigir_(esAdmin_(u) || u.rol === 'visor', 'Solo la administración puede ver el enlace');
+  if (b.renovar) { exigirAdmin_(u); setProp_('REGISTRO_CLAVE', tokenNuevo_().replace(/-/g, '').slice(0, 10)); log_(u, 'registro_enlace_nuevo', '', '', b.appv); }
+  return { ok: true, clave: claveRegistro_(), abierto: si_(parametros_().registro_abierto) };
+}
+function credencial_(u, b) {
+  const p = personaPorId_(String(b.id || '')); exigir_(p && vePersona_(u, p.estancia), 'No se encontró esa persona en su estancia'); exigir_(p.estado === 'activo' || p.estado === 'pendiente', 'Esa credencial está dada de baja: reactívela para volver a generarla');
+  log_(u, 'credencial', p.id, p.nombre, b.appv); return Object.assign(registroListo_(p), { foto: p.foto_rostro });
+}
+function personaGestion_(u, b) {
+  const op = String(b.op || ''); exigir_(['autorizar', 'rechazar', 'baja', 'reactivar', 'editar', 'qr_nuevo'].indexOf(op) >= 0, 'operación desconocida');
+  return conCandado_(() => {
+    const p = personaPorId_(String(b.id || '')); exigir_(p && vePersona_(u, p.estancia), 'No se encontró esa persona en su estancia');
+    const ahora = Date.now(); let detalle = p.nombre + ' · ' + p.estancia;
+    if (op === 'autorizar' || op === 'reactivar') {
+      exigir_(op === 'autorizar' ? p.estado === 'pendiente' : p.estado === 'baja' || p.estado === 'rechazado', 'Esa credencial ya cambió: actualice la lista');
+      p.estado = 'activo'; p.autorizado_por = u.nombre; p.autorizado_en = iso_(ahora); p.motivo = ''; p.baja_por = ''; p.baja_en = ''; p.baja_ms = ''; if (p.hasta && p.hasta < dia_(ahora)) p.hasta = '';
+      // Una sola credencial activa por persona: si se registró de nuevo (cambió de teléfono, de moto o de estancia), la anterior deja de valer.
+      leer_('personas').filas.filter(x => x.id !== p.id && x.ci === p.ci && x.estado === 'activo').forEach(x => { x.estado = 'baja'; x.motivo = 'Reemplazada por una credencial nueva'; x.baja_por = u.nombre; x.baja_en = iso_(ahora); x.baja_ms = String(ahora); guardarPersona_(x); detalle += ' · reemplaza a ' + x.id; });
+    } else if (op === 'rechazar' || op === 'baja') {
+      exigir_(op === 'rechazar' ? p.estado === 'pendiente' : p.estado === 'activo', 'Esa credencial ya cambió: actualice la lista');
+      p.estado = op === 'baja' ? 'baja' : 'rechazado'; p.motivo = txt_(b.motivo, 120) || (op === 'baja' ? 'Ya no trabaja en la estancia' : 'No autorizada'); p.baja_por = u.nombre; p.baja_en = iso_(ahora); p.baja_ms = String(ahora); detalle += ' · ' + p.motivo;
+    } else if (op === 'qr_nuevo') { exigir_(p.estado === 'activo' || p.estado === 'pendiente', 'Esa credencial está dada de baja'); p.qr_v = String(ent_(p.qr_v, 1) + 1); p.codigo_hash = hashCodigo_(codigoPersona_(p)); p.aviso = ''; }
+    else {
+      const d = b.datos || {}; const nombre = txt_(d.nombre, 80), ci = String(d.ci || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20); exigir_(nombre.length >= 5, 'Falta el nombre'); exigir_(ci.length >= 5, 'Falta el número de cédula');
+      exigir_(CONFIG.ESTANCIAS.indexOf(d.estancia) >= 0, 'Falta la estancia'); exigir_(vePersona_(u, d.estancia), 'No puede pasar a la persona a una estancia que no administra'); exigir_(CONFIG.TIPOS.indexOf(d.tipo) >= 0, 'Falta el vehículo');
+      const hasta = String(d.hasta || '').slice(0, 10); if (hasta) { exigir_(/^\d{4}-\d{2}-\d{2}$/.test(hasta), 'La fecha de vencimiento no es válida'); exigir_(hasta >= dia_(ahora), 'La fecha de vencimiento ya pasó'); }
+      if (p.estado === 'activo') exigir_(!leer_('personas').filas.some(x => x.id !== p.id && x.ci === ci && x.estado === 'activo'), 'Ya hay otra credencial activa con esa cédula');
+      Object.assign(p, { nombre: nombre, ci: ci, estancia: d.estancia, cargo: txt_(d.cargo, 40), telefono: telefono_(d.telefono).slice(0, 15), tipo: d.tipo, chapa: normChapa_(d.chapa), descripcion: txt_(d.descripcion, 80), hasta: hasta });
+    }
+    guardarPersona_(p); subirRev_(); log_(u, 'persona_' + op, p.id, detalle, b.appv);
+    return Object.assign(estado_(u, b, true), { persona_id: p.id });
+  });
+}
+/* ---------- en el portón: leer el QR es como escribir la chapa de un periódico ---------- */
+/** Su visita abierta: la que se abrió con la credencial; si no, una que el portero cargó a mano con su cédula o con su chapa (nunca la de otra credencial: dos personas pueden venir en la misma moto). */
+function abiertoDePersona_(p) { const l = leer_('vivo').filas.filter(v => v.estado === 'adentro'); return l.filter(v => v.persona === p.id)[0] || l.filter(v => !v.persona && p.ci && v.conductor_ci === p.ci)[0] || l.filter(v => !v.persona && p.chapa && mismaChapa_(v.chapa, p.chapa))[0] || null; }
+function pasoPersona_(u, b) {
+  exigirPortero_(u); const pid = String(b.pid || ''); exigir_(idValido_(pid), 'paso sin identificador');
+  return conCandado_(() => {
+    if (yaProcesado_('per_' + pid)) { const c = cache_(); let prev = {}; try { prev = JSON.parse(c.get('per_r_' + pid) || '{}'); } catch (e) {} return Object.assign(estado_(u, b, true), prev, { repetido: true }); }
+    const p = personaPorId_(String(b.persona || '')); exigir_(p, 'Esa credencial no existe'); const porton = CONFIG.PORTONES.indexOf(b.porton) >= 0 ? b.porton : ''; exigir_(porton, 'Falta elegir el portón');
+    const ms = horaTel_(b), v = abiertoDePersona_(p); const sentido = b.sentido === 'entrada' || b.sentido === 'salida' ? b.sentido : v ? 'salida' : 'entrada';
+    // El portón ya se abrió: el paso se registra siempre. Si la credencial no estaba autorizada en ese momento, queda como visita con alerta.
+    const vale = (p.estado === 'activo' && !(p.hasta && p.hasta < dia_(ms))) || (p.estado === 'baja' && Number(p.baja_ms) > ms); const fase = si_(parametros_().fase_implementacion); let id;
+    const cerrar = (x, obs) => { x.estado = 'salio'; x.salida_en = iso_(ms); x.salida_ms = String(ms); x.salida_porton = porton; x.salida_por = u.nombre; x.salida_por_id = u.id; x.minutos = String(Math.max(0, Math.round((ms - Number(x.entrada_ms)) / 60000))); x.mini = ''; if (obs) x.salida_obs = obs; };
+    const base = () => ({ id: pid, periodico: vale ? 'si' : '', fecha: dia_(ms), chapa: p.chapa, sin_chapa: p.chapa ? '' : 'si', conductor_nombre: p.nombre, conductor_ci: p.ci, destino: p.estancia, motivo: vale ? 'Periódico' : 'Trabajo', motivo_detalle: txt_((p.cargo || 'Funcionario') + (b.via === 'nombre' ? ' · credencial, buscado por el nombre' : ' · credencial QR'), 60), tipo: (CONFIG.TIPOS.indexOf(b.vehiculo) >= 0 && b.vehiculo) || p.tipo || 'otro', descripcion: p.descripcion, personas: '1', otras_personas: '0', alertas: '', foto_ci: p.foto_ci, foto_vehiculo: p.foto_vehiculo, foto_mini: p.foto_mini, persona: p.id, app_version: txt_(b.appv, 12) });
+    if (sentido === 'salida' && v) { id = v.id; if (!v.persona) v.persona = p.id; if (!v.conductor_nombre) v.conductor_nombre = p.nombre; if (!v.conductor_ci) v.conductor_ci = p.ci; v.foto_baul = fotoDe_({ id: v.id, foto_baul: b.foto_baul }, b.fotos, 'baul'); cerrar(v); if (v.personas) v.personas_salida = v.personas; guardarMov_(v); }
+    else if (sentido === 'salida') { id = pid; const n = Object.assign(base(), { estado: 'salio', entrada_en: '', entrada_ms: '', entrada_porton: '', salida_en: iso_(ms), salida_ms: String(ms), salida_porton: porton, salida_por: u.nombre, salida_por_id: u.id, salida_obs: 'Sin entrada registrada' + (fase ? ' (fase de implementación)' : ''), foto_baul: fotoDe_({ id: pid, foto_baul: b.foto_baul }, b.fotos, 'baul') }); if (!fase) agregarAlerta_(n, 'salida_sin_entrada'); nuevaFila_(n, ''); }
+    else {
+      if (v) { cerrar(v, 'Sin salida registrada: se cerró al volver a entrar' + (fase ? ' (fase de implementación)' : '')); v.salida_porton = ''; v.minutos = ''; if (!fase) agregarAlerta_(v, 'sin_salida'); guardarMov_(v); }
+      id = pid; const n = Object.assign(base(), { estado: 'adentro', entrada_en: iso_(ms), entrada_ms: String(ms), entrada_porton: porton, salida_porton: '', entrada_por: u.nombre, entrada_por_id: u.id, entrada_recibida_en: iso_(Date.now()), foto_carga: fotoDe_({ id: pid, foto_baul: b.foto_baul }, b.fotos, 'baul') }); if (!vale) agregarAlerta_(n, 'credencial_invalida'); nuevaFila_(n, '');
+    }
+    if (txt_(b.ia_revision, 400)) { const w = vivoPorId_(id); if (w) { iaRevision_(w, b.ia_revision); guardarMov_(w); } }
+    const r = { mov_id: id, sentido: sentido, vale: vale }; marcarProcesado_('per_' + pid); const c = cache_(); if (c) try { c.put('per_r_' + pid, JSON.stringify(r), 21600); } catch (e) {}
+    subirRev_(); purgarVivo_(); proxPaso_(); log_(u, 'persona_' + sentido, id, p.nombre + ' · ' + porton + (b.via === 'nombre' ? ' · por el nombre' : ''), b.appv);
+    return Object.assign(estado_(u, b, true), r);
+  });
+}
+/** Hoy vino en otro vehículo que el de su credencial: se anota en el paso y, si es auto o camioneta, va la foto del baúl. */
+function personaVehiculo_(u, b) {
+  exigirPortero_(u); const veh = CONFIG.TIPOS.indexOf(b.vehiculo) >= 0 ? b.vehiculo : ''; exigir_(veh, 'Falta decir en qué vino');
+  return conCandado_(() => {
+    const v = vivoPorId_(String(b.id || '')); exigir_(v && v.persona, 'Ese paso ya no se puede cambiar'); const k = b.sentido === 'salida' ? 'foto_baul' : 'foto_carga'; v[k] = fotoDe_({ id: v.id, foto_baul: b.foto_baul }, b.fotos, 'baul') || v[k];
+    if (v.tipo !== veh) { v.tipo = veh; v.chapa = ''; v.sin_chapa = 'si'; v.descripcion = 'Vino en otro vehículo que el de su credencial'; } iaRevision_(v, b.ia_revision); guardarMov_(v); subirRev_(); log_(u, 'persona_vehiculo', v.id, veh, b.appv); return estado_(u, b, true);
+  });
+}
+/** El portero mira la foto y ve que quien muestra el QR es otra persona: el paso se deshace y la credencial queda marcada para que la administración la revise. */
+function personaNoEs_(u, b) {
+  exigirPortero_(u);
+  return conCandado_(() => {
+    const v = vivoPorId_(String(b.id || '')); exigir_(v && v.persona, 'Ese paso ya no se puede deshacer'); const p = personaPorId_(v.persona), ahora = Date.now(); const porton = v.salida_porton || v.entrada_porton;
+    if (v.estado === 'salio' && Number(v.entrada_ms)) { ['salida_en', 'salida_ms', 'salida_porton', 'salida_por', 'salida_por_id', 'minutos', 'personas_salida', 'salida_obs'].forEach(k => { v[k] = ''; }); v.estado = 'adentro'; guardarMov_(v); }
+    else { v.estado = 'anulado'; v.anulado_por = u.nombre; v.anulado_motivo = 'El QR lo mostró otra persona'; v.mini = ''; guardarMov_(v); borrar_('vivo', [v._fila]); }
+    if (p) { p.aviso = txt_('El ' + diaHora_(ahora) + ' en ' + porton + ' otra persona mostró este QR (' + u.nombre + ')' + (p.aviso ? '. ' + p.aviso : ''), 500); guardarPersona_(p);
+      if (si_(parametros_().aviso_novedades)) encolar_('novedad', Object.assign({}, v, { destino: p.estancia }), ['otra persona mostró la credencial de ' + p.nombre, vehiculoTxt_(v), 'La credencial quedó marcada para revisar', porton + ', ' + diaHora_(ahora)], 'noes_' + ahora); }
+    subirRev_(); proxPaso_(); log_(u, 'persona_no_es', v.id, p ? p.nombre : '', b.appv);
+    return estado_(u, b, true);
   });
 }
 
@@ -1137,7 +1312,7 @@ function reevaluarLimites_() {
 function paramGuardar_(u, b) {
   exigirAdmin_(u); const clave = String(b.clave || ''); const def = PARAMETROS_INICIALES.filter(p => p[0] === clave)[0]; exigir_(def, 'parámetro desconocido');
   let valor = txt_(b.valor, clave === 'limites_motivo' ? 600 : 40);
-  if (/^(aviso|revision)_/.test(clave) || clave === 'fase_implementacion' || clave === 'modo_restricto' || clave === 'baul_obligatorio') valor = si_(valor) ? 'si' : 'no';
+  if (/^(aviso|revision)_/.test(clave) || clave === 'registro_abierto' || clave === 'fase_implementacion' || clave === 'modo_restricto' || clave === 'baul_obligatorio') valor = si_(valor) ? 'si' : 'no';
   else if (clave === 'limites_motivo') { let o = null; try { o = JSON.parse(valor); } catch (e) {} exigir_(o && typeof o === 'object', 'Los límites no son válidos'); const r = {}; CONFIG.MOTIVOS.forEach(m => { const n = ent_(o[m], 0); exigir_(n >= 0 && n <= 100000, 'El límite de «' + m + '» tiene que ser un número de minutos'); r[m] = n; }); valor = JSON.stringify(r); }
   else { const n = ent_(valor, null); exigir_(n !== null && n >= 0 && n <= 100000, 'El valor tiene que ser un número'); exigir_(clave !== 'limite_paso_min' || n >= 1, 'El límite tiene que ser de al menos 1 minuto'); valor = String(n); }
   return conCandado_(() => {

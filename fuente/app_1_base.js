@@ -6,7 +6,7 @@ const TIPOS = [['camioneta', 'Camioneta', '🛻'], ['auto', 'Auto', '🚗'], ['c
 const TIPO = {}; TIPOS.forEach(t => TIPO[t[0]] = { txt: t[1], ico: t[2] });
 const MOTIVOS = () => (D.config.motivos && D.config.motivos.length ? D.config.motivos : ['Trabajo', 'Proveedor o servicio', 'Descarga de materia prima', 'Entrega o retiro de carga', 'Visita', 'Paseo o conocer', 'Vecino', 'Otro']);
 const ROL_TXT = { admin: 'Administrador', portero: 'Portero', visor: 'Visualizador' };
-const ALERTA_TXT = { foto_dudosa: 'Foto dudosa (IA)', revisar_ia: 'Revisar (IA)', cerrado_ia: 'Cerrado por la IA', paso_demora: 'De paso con demora', personas_no_coinciden: 'Personas no coinciden', salida_sin_entrada: 'Salida sin entrada', sin_salida: 'Sin salida registrada', entrada_repetida: 'Ya figuraba adentro', chapa_observada: 'Chapa en observación', sin_documento: 'Sin documento', tiempo_excedido: 'Tiempo límite superado', protocolo_incompleto: 'Protocolo de salida incompleto', documentos_no_coinciden: 'Cédulas que no entraron', cerrado_admin: 'Cerrado por administración' };
+const ALERTA_TXT = { foto_dudosa: 'Foto dudosa (IA)', revisar_ia: 'Revisar (IA)', cerrado_ia: 'Cerrado por la IA', paso_demora: 'De paso con demora', personas_no_coinciden: 'Personas no coinciden', salida_sin_entrada: 'Salida sin entrada', sin_salida: 'Sin salida registrada', entrada_repetida: 'Ya figuraba adentro', chapa_observada: 'Chapa en observación', sin_documento: 'Sin documento', tiempo_excedido: 'Tiempo límite superado', protocolo_incompleto: 'Protocolo de salida incompleto', documentos_no_coinciden: 'Cédulas que no entraron', cerrado_admin: 'Cerrado por administración', credencial_invalida: 'Credencial sin autorizar' };
 
 /* ---------- utilidades ---------- */
 const $ = (s, r) => (r || document).querySelector(s);
@@ -109,7 +109,7 @@ function fetchServidor(url, o) { if (url !== PUENTE_ENDPOINT) return fetch(url, 
 const YC = window.YPOTI_CAMPO && /^(https:\/\/|http:\/\/localhost[:/])\S+$/.test(window.YPOTI_CAMPO.endpoint || '') && String(window.YPOTI_CAMPO.token || '').length >= 10 ? window.YPOTI_CAMPO : null;
 if (YC) {
   // Otro servidor: lo guardado del anterior no corresponde a esta base.
-  if (cfg.endpoint !== YC.endpoint && !mismaBase(cfg.endpoint, YC.endpoint)) { ls.del('por.datos'); ls.del('por.veh'); }
+  if (cfg.endpoint !== YC.endpoint && !mismaBase(cfg.endpoint, YC.endpoint)) { ls.del('por.datos'); ls.del('por.veh'); ls.del('por.per'); }
   cfg.endpoint = YC.endpoint; delete cfg.endpoint_manual; ls.set('por.cfg', cfg);
   ses = { token: YC.token, usuario: ses && ses.token === YC.token && ses.usuario && ses.usuario.rol ? ses.usuario : (YC.usuario || { nombre: '', rol: '' }) };
   ls.set('por.ses', ses);
@@ -162,6 +162,9 @@ function vivo() {
     if (it.error) return; const c = it.cuerpo;
     if (it.tipo === 'entrada') { if (!filas.some(f => f.id === c.mov.id)) filas.push(movDeCola(it)); }
     else if (it.tipo === 'salida') { const i = filas.findIndex(f => f.estado === 'adentro' && (c.id ? f.id === c.id : f.chapa && mismaChapa(f.chapa, c.chapa))); if (i >= 0) filas[i] = Object.assign({}, filas[i], { estado: 'salio', salida_ms: c.hora_tel_ms + (D.desfase || 0), salida_porton: c.porton, personas_salida: String(c.personas_salida), _pend: true }); }
+    else if (it.tipo === 'persona') { const p = PER[c.persona] || {}, ms = c.hora_tel_ms + (D.desfase || 0), i = filas.findIndex(f => f.estado === 'adentro' && (f.persona === c.persona || (!f.persona && ((p.c && f.conductor_ci === p.c) || (p.ch && f.chapa && mismaChapa(f.chapa, p.ch)))))); if (filas.some(f => f.id === c.pid)) return;
+      if (i >= 0) filas[i] = Object.assign({}, filas[i], { estado: 'salio', salida_ms: ms, salida_porton: c.sentido === 'salida' ? c.porton : '', _pend: true });
+      if (c.sentido === 'entrada') filas.push({ id: c.pid, estado: 'adentro', periodico: 'si', persona: c.persona, chapa: p.ch || '', tipo: p.t || 'otro', destino: p.es || '', motivo: 'Periódico', motivo_detalle: p.cg || '', conductor_nombre: p.n || '', conductor_ci: p.c || '', foto_mini: p.fm || '', descripcion: p.d || '', entrada_ms: ms, entrada_porton: c.porton, alertas: '', salida_ms: 0, _pend: true }); }
     else if (it.tipo === 'periodico') { const ch = normChapa(c.chapa); const i = filas.findIndex(f => f.estado === 'adentro' && f.chapa === ch); if (i >= 0) filas[i] = Object.assign({}, filas[i], { estado: 'salio', salida_ms: c.hora_tel_ms + (D.desfase || 0), salida_porton: c.porton, _pend: true }); else { const l = chapaLista(ch) || {}; filas.push({ id: c.pid, estado: 'adentro', periodico: 'si', chapa: ch, tipo: 'camioneta', destino: l.estancia || '', motivo: 'Periódico', motivo_detalle: l.categoria || '', conductor_nombre: l.titular || '', entrada_ms: c.hora_tel_ms + (D.desfase || 0), entrada_porton: c.porton, alertas: '', salida_ms: 0, _pend: true }); } }
   });
   vivoCache = filas; vivoSerie = serieDatos; return filas;
@@ -190,7 +193,7 @@ async function api(body, opc) {
   opc = opc || {};
   if (!cfg.endpoint) throw new Error('Falta configurar la dirección del servidor');
   const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null; const to = setTimeout(() => { if (ctrl) ctrl.abort(); }, opc.timeout || 30000);
-  const cuerpo = Object.assign({ token: ses ? ses.token : undefined, appv: APP_VERSION, disp: cfg.disp, vd: vehDesde() }, body);
+  const cuerpo = Object.assign({ token: ses ? ses.token : undefined, appv: APP_VERSION, disp: cfg.disp, vd: vehDesde(), pd: perDesde() }, body);
   try {
     const res = await fetchServidor(cfg.endpoint, { method: 'POST', body: JSON.stringify(cuerpo), redirect: 'follow', signal: ctrl ? ctrl.signal : undefined });
     const txt = await res.text(); let j = null; try { j = JSON.parse(txt); } catch (e) { throw new Error('el servidor respondió algo inesperado (HTTP ' + res.status + ')'); }
@@ -200,7 +203,7 @@ async function api(body, opc) {
   finally { clearTimeout(to); }
 }
 /* Para las pantallas de consulta: devuelve la respuesta o lanza el error con el texto del servidor. */
-const PIDE_IDENTIDAD = { anular: 'Anular el registro', cerrar: 'Cerrar sin salida', cerrar_lote: 'Dar de baja sin salida', periodico_corregir: 'Corregir el paso', chapa_corregir: 'Corregir la chapa', usuario_guardar: 'Guardar el usuario', chapa_guardar: 'Guardar la chapa', chapa_borrar: 'Quitar la chapa', param_guardar: 'Cambiar la configuración' };
+const PIDE_IDENTIDAD = { anular: 'Anular el registro', cerrar: 'Cerrar sin salida', cerrar_lote: 'Dar de baja sin salida', periodico_corregir: 'Corregir el paso', chapa_corregir: 'Corregir la chapa', usuario_guardar: 'Guardar el usuario', chapa_guardar: 'Guardar la chapa', persona: 'Guardar la credencial', chapa_borrar: 'Quitar la chapa', param_guardar: 'Cambiar la configuración' };
 async function pedir(body, opc) { if (body && PIDE_IDENTIDAD[body.accion] && !(opc && opc.confirmado) && !(await identidad(PIDE_IDENTIDAD[body.accion]))) throw new Error('No se confirmó: no se guardó nada'); const r = await api(body, opc); if (!r || !r.ok) throw new Error((r && r.error) || 'el servidor no respondió'); return r; }
 /* Versión del servidor: lo nuevo del app que necesita el servidor nuevo se enciende recién cuando el servidor lo tiene. */
 const verMin = (v, min) => { const a = String(v || '0').split('.').map(Number), b = min.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; } return true; };
@@ -210,7 +213,7 @@ function aplicarEstado(r) {
   if (!r || !r.ok) return;
   if (r.hora) { D.desfase = r.hora - Date.now(); D.ultSync = Date.now(); }
   if (r.usuario && ses) { const cambio = JSON.stringify(ses.usuario) !== JSON.stringify(r.usuario); ses.usuario = r.usuario; if (cambio) { ls.set('por.ses', ses); pintarCabecera(); pintarNav(); } }
-  if (r.veh && r.veh.length) guardarVeh(r.veh);
+  if (r.veh && r.veh.length) guardarVeh(r.veh); if (r.per && r.per.length) guardarPer(r.per);
   if (!r.igual && r.vivo) { D.rev = r.rev; D.vivo = r.vivo; if (r.chapas) D.chapas = r.chapas; if (r.params) D.params = r.params; if (r.config) D.config = r.config; serieDatos++; guardarDatos(); alCambiarDatos(); }
   else guardarDatos();
 }
@@ -228,7 +231,7 @@ window.addEventListener('online', () => { pintarRed(); enviarCola(); sincronizar
 window.addEventListener('offline', pintarRed);
 
 /* ---------- cola de envío: nada de lo registrado se pierde si no hay señal ---------- */
-const ACCION = { entrada: 'entrada', salida: 'salida', periodico: 'paso_periodico' };
+const ACCION = { entrada: 'entrada', salida: 'salida', periodico: 'paso_periodico', persona: 'paso_persona' };
 const alEnviar = {}; // id de la cola → función que recibe la respuesta del servidor (para la pantalla que está esperando)
 async function encolar(tipo, cuerpo, id) { const it = { id: id, tipo: tipo, cuerpo: cuerpo, creado: Date.now(), intentos: 0 }; cola.push(it); serieDatos++; try { await idb.set('cola', it.id, it); } catch (e) { toast('No se pudo guardar en el teléfono: anote este registro en papel'); } pintarRed(); enviarCola(); return it; }
 async function quitarDeCola(id) { cola = cola.filter(x => x.id !== id); serieDatos++; try { await idb.del('cola', id); } catch (e) {} }
@@ -307,7 +310,7 @@ function sacarFoto(guia) {
 const fotosMem = new Map();
 async function fotoGuardar(id, data) { fotosMem.set(id, data); try { await idb.set('fotos', id, { t: Date.now(), d: data }); } catch (e) {} }
 async function fotoTraer(id) {
-  if (!id) return null; if (fotosMem.has(id)) return fotosMem.get(id);
+  if (!id) return null; if (CARAS.get(id)) return CARAS.get(id); if (fotosMem.has(id)) return fotosMem.get(id);
   try { const v = await idb.get('fotos', id); if (v && v.d) { fotosMem.set(id, v.d); return v.d; } } catch (e) {}
   if (!navigator.onLine) return null;
   try { const r = await api({ accion: 'foto', id: id }, { timeout: 40000 }); if (r && r.ok && r.imagen) { fotoGuardar(id, r.imagen); return r.imagen; } } catch (e) {}
@@ -353,11 +356,11 @@ async function puedeSalir() { const v = vistaActual(); const def = v && VISTAS[v
 const quedarse = () => { try { history.pushState({}, ''); } catch (e) {} };
 window.addEventListener('popstate', () => { if (camCerrar) { camCerrar(); quedarse(); return; } if ($('.visor')) { $('.visor').remove(); quedarse(); return; } if ($('.modal')) { cerrarModal(); quedarse(); return; } const v = vistaActual(); const def = v && VISTAS[v.nombre]; if (def && def.sucio && def.sucio(v.args)) { quedarse(); ACC.volver(); return; } if (def && def.limpiar) def.limpiar(v.args); volver(); });
 function alCambiarDatos() { const v = vistaActual(); if (!v) return; const def = VISTAS[v.nombre]; if (def.alCambiar) def.alCambiar(v.args || {}); pintarNav(); revisarAlertas(); cargarFotos(); }
-const TABS = () => [esPortero() ? ['porton', 'Portón', '🚧'] : null, ['adentro', 'Adentro', '📋'], ['historial', 'Historial', '🗂️'], ['mas', 'Más', '☰']].filter(Boolean);
+const TABS = () => [esPortero() ? ['porton', 'Portón', '🚧'] : null, ['adentro', 'Adentro', '📋'], esPortero() ? null : ['periodicos', 'Periódicos', '🪪'], ['historial', 'Historial', '🗂️'], ['mas', 'Más', '☰']].filter(Boolean);
 function pintarNav() {
   const nav = $('#nav'); if (!ses) { nav.classList.add('hidden'); return; } nav.classList.remove('hidden');
-  const base = pila[0] ? pila[0].nombre : ''; const nAl = adentro().filter(enAlerta).length;
-  $('.in', nav).innerHTML = TABS().map(t => '<button type="button" data-a="tab" data-tab="' + t[0] + '" class="' + (base === t[0] ? 'on' : '') + '"' + (base === t[0] ? ' aria-current="page"' : '') + '><span class="i" aria-hidden="true">' + t[2] + '</span>' + t[1] + (t[0] === 'adentro' && nAl ? '<span class="badge">' + nAl + '</span>' : '') + '</button>').join('');
+  const base = pila[0] ? pila[0].nombre : ''; const nAl = adentro().filter(enAlerta).length, nPer = perPendientes();
+  $('.in', nav).innerHTML = TABS().map(t => '<button type="button" data-a="tab" data-tab="' + t[0] + '" class="' + (base === t[0] ? 'on' : '') + '"' + (base === t[0] ? ' aria-current="page"' : '') + '><span class="i" aria-hidden="true">' + t[2] + '</span>' + t[1] + (t[0] === 'adentro' && nAl ? '<span class="badge">' + nAl + '</span>' : t[0] === 'periodicos' && nPer ? '<span class="badge" aria-label="' + nPer + ' por autorizar">' + nPer + '</span>' : '') + '</button>').join('');
 }
 function pintarCabecera() {
   const c = $('#cab'); if (!ses) { c.classList.add('hidden'); document.body.classList.remove('con-cab'); return; } c.classList.remove('hidden');
@@ -402,13 +405,13 @@ setInterval(() => { if (document.visibilityState === 'visible') { sincronizar();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sincronizar(); enviarCola(); buscarActualizacion(); } });
 
 /* ---------- sesión ---------- */
-function sesionVencida(msg) { if (YC && window.YpotiCampo && window.YpotiCampo.renovar) { window.YpotiCampo.renovar(msg || ''); return; } ses = null; ls.del('por.ses'); D = D_VACIO(); ls.del('por.datos'); VEH_IX = {}; ls.del('por.veh'); serieDatos++; raiz('ingreso', { error: msg || 'La sesión terminó' }); }
+function sesionVencida(msg) { if (YC && window.YpotiCampo && window.YpotiCampo.renovar) { window.YpotiCampo.renovar(msg || ''); return; } ses = null; ls.del('por.ses'); D = D_VACIO(); ls.del('por.datos'); VEH_IX = {}; ls.del('por.veh'); olvidarPer(); serieDatos++; raiz('ingreso', { error: msg || 'La sesión terminó' }); }
 async function entrarCon(token) {
   const t = String(token || '').trim(); if (t.replace(/[^A-Za-z0-9]/g, '').length < 10) throw new Error('Escriba el código de acceso completo');
   const previo = ses; ses = { token: t, usuario: { nombre: '', rol: '' } };
-  let r; try { r = await api({ accion: 'entrar' }, { timeout: 40000, sinCorte: true }); } catch (e) { ses = previo; throw new Error('No hay conexión con el servidor: ' + e.message); }
+  let r; try { r = await api({ accion: 'entrar', pd: 0 }, { timeout: 40000, sinCorte: true }); } catch (e) { ses = previo; throw new Error('No hay conexión con el servidor: ' + e.message); }
   if (!r || !r.ok) { ses = previo; throw new Error((r && r.error) || 'No se pudo entrar'); }
-  ses = { token: t, usuario: r.usuario }; ls.set('por.ses', ses); D = D_VACIO(); aplicarEstado(r); if (!D.params.limites) D.params.limites = {};
+  ses = { token: t, usuario: r.usuario }; ls.set('por.ses', ses); D = D_VACIO(); olvidarPer(); aplicarEstado(r); if (!D.params.limites) D.params.limites = {};
   if (r.usuario.porton && !cfg.porton) { cfg.porton = r.usuario.porton; guardarCfg(); }
 }
 function tabInicial() { return esPortero() ? 'porton' : 'adentro'; }
